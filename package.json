@@ -14,9 +14,14 @@
     "dev": "concurrently --names backend,web --prefix-colors cyan,magenta \"npm run dev --workspace=backend\" \"npm run dev --workspace=web\"",
     "test": "vitest run",
     "test:watch": "vitest",
-    "build": "npm run build --workspace=backend && npm run build --workspace=web"
+    "build": "npm run build --workspace=backend && npm run build --workspace=web",
+    "db:generate": "npm run db:generate --workspace=backend",
+    "db:migrate": "npm run db:migrate --workspace=backend",
+    "db:seed": "npm run db:seed --workspace=backend",
+    "db:verify": "npm run db:verify --workspace=backend"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
     "concurrently": "10.1.0",
     "supertest": "7.3.2",
     "vitest": "5.1.2"
