@@ -1,8 +1,18 @@
 import express from 'express';
 import cors from 'cors';
+import { HttpError } from './lib/errors.js';
+import { createAuthRouter } from './routes/authRoutes.js';
+import { createCatalogRouter } from './routes/catalogRoutes.js';
+import { createEvalRouter } from './routes/evalRoutes.js';
+import { createProfileRouter } from './routes/profileRoutes.js';
 
-export function createApp(config) {
+export function createApp(config, deps = {}) {
   const app = express();
+  const clock = deps.clock ?? (() => new Date());
+  const skipOpenHoursCheck = deps.skipOpenHoursCheck ?? config.SKIP_OPEN_HOURS_CHECK;
+
+  // Render runs a single reverse proxy hop in front of Express.
+  app.set('trust proxy', 1);
 
   app.use(
     cors({
@@ -16,6 +26,42 @@ export function createApp(config) {
 
   app.get('/health', (_req, res) => {
     res.status(200).json({ status: 'ok' });
+  });
+
+  if (deps.db) {
+    app.use('/api/auth', createAuthRouter({ db: deps.db, clock }));
+    app.use(
+      '/api/eval',
+      createEvalRouter({
+        db: deps.db,
+        clock,
+        evalTokenTtlDays: config.EVAL_TOKEN_TTL_DAYS,
+      })
+    );
+    app.use('/api/profile', createProfileRouter({ db: deps.db, clock }));
+    app.use(
+      '/api/restaurants',
+      createCatalogRouter({ db: deps.db, clock, skipOpenHoursCheck })
+    );
+  }
+
+  app.use((err, _req, res, _next) => {
+    if (err instanceof HttpError) {
+      const body = { error: err.message };
+      if (err.details !== undefined) {
+        body.details = err.details;
+      }
+      res.status(err.statusCode).json(body);
+      return;
+    }
+
+    if (err?.type === 'entity.parse.failed' || (err instanceof SyntaxError && err.status === 400)) {
+      res.status(400).json({ error: 'Invalid JSON body' });
+      return;
+    }
+
+    console.error('Unhandled server error:', err?.message ?? 'Unknown error');
+    res.status(500).json({ error: 'Internal server error' });
   });
 
   return app;

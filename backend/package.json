@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
-    "build": "node --check src/env.js && node --check src/config.js && node --check src/app.js && node --check src/server.js && node --check src/db/constants.js && node --check src/db/schema.js && node --check src/db/client.js && node --check src/db/migrate.js && node --check src/db/seed.js && node --check src/db/verify.js",
+    "build": "node -e \"import('node:fs').then(async fs => { const { execFileSync } = await import('node:child_process'); const path = await import('node:path'); const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : e.name.endsWith('.js') ? [path.join(d, e.name)] : []); for (const f of walk('src')) execFileSync(process.execPath, ['--check', f], { stdio: 'inherit' }); console.log('Syntax check passed.'); })\"",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node src/db/migrate.js",
     "db:seed": "node src/db/seed.js",
