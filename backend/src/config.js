@@ -1,0 +1,36 @@
+import { z } from 'zod';
+
+const optionalNonEmpty = z.preprocess(
+  (value) => (value === '' ? undefined : value),
+  z.string().min(1).optional()
+);
+
+const envSchema = z.object({
+  PORT: z.preprocess(
+    (value) => (value === undefined || value === '' ? 3001 : Number(value)),
+    z.number().int().min(1).max(65535)
+  ),
+  DATABASE_URL: optionalNonEmpty,
+  GOOGLE_GENAI_API_KEY: optionalNonEmpty,
+  GEMINI_MODEL: z.preprocess(
+    (value) => (value === undefined || value === '' ? 'gemini-3.5-flash-lite' : value),
+    z.string().min(1)
+  ),
+  SESSION_SECRET: optionalNonEmpty,
+  WEB_ORIGIN: z.preprocess(
+    (value) => (value === undefined || value === '' ? 'http://localhost:5173' : value),
+    z.url()
+  ),
+  SKIP_OPEN_HOURS_CHECK: z
+    .string()
+    .optional()
+    .transform((value) => value === 'true'),
+  EVAL_TOKEN_TTL_DAYS: z.preprocess(
+    (value) => (value === undefined || value === '' ? 90 : Number(value)),
+    z.number().int().min(1)
+  ),
+});
+
+export function loadConfig(env = process.env) {
+  return envSchema.parse(env);
+}
