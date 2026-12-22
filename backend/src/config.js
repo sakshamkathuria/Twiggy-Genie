@@ -34,3 +34,17 @@ const envSchema = z.object({
 export function loadConfig(env = process.env) {
   return envSchema.parse(env);
 }
+
+/**
+ * Returns a validated DATABASE_URL for database scripts and DB connections.
+ * Never includes the connection string value in thrown error messages.
+ */
+export function requireDatabaseUrl(env = process.env) {
+  const value = env.DATABASE_URL;
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new Error(
+      'DATABASE_URL is required for database operations. Set it in the project root .env file or environment.'
+    );
+  }
+  return value.trim();
+}
