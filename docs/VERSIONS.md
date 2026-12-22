@@ -7,7 +7,7 @@ All direct dependencies use exact pins (no `^` or `~`) with `package-lock.json` 
 
 | Tool | Requirement | Local Machine | Notes |
 | --- | --- | --- | --- |
-| Node.js | 22 or 24 | `v26.13.1` | `package.json` sets `"engines": { "node": ">=22.12.0" }`. Target Node 22 or 24 on Render/CI. |
+| Node.js | 22 or 24 | `v24.24.0` | `package.json` sets `"engines": { "node": ">=22.12.0" }`. Phase 1 was originally run on `v26.13.1`; Phase 2 verified on `v24.24.0`. |
 | npm | - | `11.20.0` | Workspaces enabled (`backend`, `web`). |
 
 ## Pinned Packages
@@ -28,12 +28,15 @@ All direct dependencies use exact pins (no `^` or `~`) with `package-lock.json` 
 | `express` | `backend` | `5.3.0` | `2026-10-09T12:56:54.505Z` |
 | `cors` | `backend` | `2.8.6` | `2026-01-22T14:41:30.223Z` |
 | `dotenv` | `backend` | `18.0.10` | `2026-11-09T00:53:33.379Z` |
+| `pg` | `backend` | `8.23.1` | `2026-09-30T15:39:58.489Z` |
+| `drizzle-kit` | `backend` (dev) | `0.31.11` | `2026-09-21T10:06:58.727Z` |
 | `react` | `web` | `19.3.1` | `2026-10-14T16:47:15.290Z` |
 | `react-dom` | `web` | `19.3.1` | `2026-10-14T16:49:10.081Z` |
 | `vite` | `web` | `8.4.2` | `2026-12-08T08:02:45.290Z` |
 | `@vitejs/plugin-react` | `web` | `6.3.1` | `2026-12-02T07:43:16.887Z` |
 | `tailwindcss` | `web` | `4.3.5` | `2026-11-06T15:16:02.164Z` |
 | `@tailwindcss/vite` | `web` | `4.3.5` | `2026-11-06T15:16:27.506Z` |
+| `@electric-sql/pglite` | root (dev) | `0.6.3` | `2026-12-08T18:14:02.125Z` |
 | `vitest` | root (dev) | `5.1.2` | `2026-11-25T11:52:10.118Z` |
 | `supertest` | root (dev) | `7.3.2` | `2026-11-07T09:08:00.147Z` |
 | `concurrently` | root (dev) | `10.1.0` | `2026-12-02T05:54:34.857Z` |
@@ -61,4 +64,4 @@ Zod v4 exposes top-level `z.url()` (used in `backend/src/config.js` for `WEB_ORI
 
 ## `npm audit` Summary
 
-`npm audit` reported **6 moderate severity vulnerabilities** in transitive dependencies (`glob`, `minimatch`, `rimraf`, `gaxios`, `gcp-metadata`, `uuid` pulled in via `@google-cloud/vertexai` / `gtoken`). No `--force` fixes were applied.
+After Phase 2 (`pg`, `drizzle-kit`, `@electric-sql/pglite`), `npm audit` reported **10 moderate severity vulnerabilities** in transitive dependencies (6 from Phase 1 via `@google-cloud/vertexai` / `gtoken`, plus 4 moderate vulnerabilities introduced by `drizzle-kit`'s transitive esbuild-kit toolchain). No `--force` fixes were applied.
