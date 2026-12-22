@@ -62,6 +62,12 @@ Checked both current online docs and the installed package files (`node_modules/
 
 Zod v4 exposes top-level `z.url()` (used in `backend/src/config.js` for `WEB_ORIGIN`).
 
+## Phase 3 Notes
+
+- No new npm packages were added in Phase 3. Password hashing uses Node's built-in `crypto.scrypt`, tokens use `crypto.randomBytes(32)` + SHA-256, and rate limiting is in-memory with an injectable clock.
+- No database migrations were needed in Phase 3 (the Phase 2 schema already supported nullable `users.email`/`password_hash`, nullable `profiles.default_budget`, `profiles.address_lat`/`address_lng`, and hashed `auth_tokens`).
+- Express sets `trust proxy` to `1` for Render so per-IP rate limiting reads client IPs correctly behind the proxy.
+
 ## `npm audit` Summary
 
 After Phase 2 (`pg`, `drizzle-kit`, `@electric-sql/pglite`), `npm audit` reported **10 moderate severity vulnerabilities** in transitive dependencies (6 from Phase 1 via `@google-cloud/vertexai` / `gtoken`, plus 4 moderate vulnerabilities introduced by `drizzle-kit`'s transitive esbuild-kit toolchain). No `--force` fixes were applied.
