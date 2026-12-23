@@ -29,6 +29,10 @@ const envSchema = z.object({
     (value) => (value === undefined || value === '' ? 90 : Number(value)),
     z.number().int().min(1)
   ),
+  SIMULATOR_SPEED: z.preprocess(
+    (value) => (value === undefined || value === '' ? 1 : Number(value)),
+    z.number().finite().positive()
+  ),
 });
 
 export function loadConfig(env = process.env) {

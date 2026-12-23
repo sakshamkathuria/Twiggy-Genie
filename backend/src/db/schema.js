@@ -237,6 +237,7 @@ export const acknowledgements = pgTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     cart_hash: text('cart_hash').notNull(),
     total: integer('total').notNull(),
+    max_total: integer('max_total'),
     reasons: text('reasons').array().notNull().default(sql`'{}'::text[]`),
     expires_at: timestamp('expires_at', { withTimezone: true }).notNull(),
     used_at: timestamp('used_at', { withTimezone: true }),
@@ -245,6 +246,10 @@ export const acknowledgements = pgTable(
   (table) => [
     index('acknowledgements_user_expires_idx').on(table.user_id, table.expires_at),
     check('acknowledgements_total_check', sql`${table.total} >= 0`),
+    check(
+      'acknowledgements_max_total_check',
+      sql`${table.max_total} IS NULL OR ${table.max_total} >= 0`
+    ),
   ]
 );
 
@@ -260,6 +265,7 @@ export const confirmations = pgTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     cart_hash: text('cart_hash').notNull(),
     total: integer('total').notNull(),
+    max_total: integer('max_total'),
     expires_at: timestamp('expires_at', { withTimezone: true }).notNull(),
     used_at: timestamp('used_at', { withTimezone: true }),
     created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -267,6 +273,10 @@ export const confirmations = pgTable(
   (table) => [
     index('confirmations_user_expires_idx').on(table.user_id, table.expires_at),
     check('confirmations_total_check', sql`${table.total} >= 0`),
+    check(
+      'confirmations_max_total_check',
+      sql`${table.max_total} IS NULL OR ${table.max_total} >= 0`
+    ),
   ]
 );
 
@@ -283,8 +293,13 @@ export const orders = pgTable(
     restaurant_id: text('restaurant_id')
       .notNull()
       .references(() => restaurants.id, { onDelete: 'restrict' }),
+    confirmation_id: uuid('confirmation_id')
+      .unique()
+      .references(() => confirmations.id, { onDelete: 'restrict' }),
     status: text('status').notNull(),
     total: integer('total').notNull(),
+    longest_prep_minutes: integer('longest_prep_minutes').notNull().default(0),
+    eta_minutes: integer('eta_minutes').notNull().default(0),
     address_snapshot: jsonb('address_snapshot').notNull(),
     placed_at: timestamp('placed_at', { withTimezone: true }).notNull().defaultNow(),
     cancelled_at: timestamp('cancelled_at', { withTimezone: true }),
@@ -297,6 +312,8 @@ export const orders = pgTable(
       sql`${table.status} IN ('PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED')`
     ),
     check('orders_total_check', sql`${table.total} >= 0`),
+    check('orders_longest_prep_minutes_check', sql`${table.longest_prep_minutes} >= 0`),
+    check('orders_eta_minutes_check', sql`${table.eta_minutes} >= 0`),
   ]
 );
 
