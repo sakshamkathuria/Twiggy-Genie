@@ -15,6 +15,7 @@ export function createEvalRouter({ db, pool, clock, evalTokenTtlDays, transactio
 
   router.post('/token', async (req, res, next) => {
     const rateResult = limiter.consume(req.ip || 'unknown');
+    res.set('RateLimit-Remaining', String(rateResult.remaining));
     if (!rateResult.allowed) {
       res.status(429).json({ error: 'Rate limit exceeded (300 requests/minute)' });
       return;

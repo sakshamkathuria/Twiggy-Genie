@@ -12,6 +12,7 @@
   },
   "scripts": {
     "dev": "concurrently --names backend,web --prefix-colors cyan,magenta \"npm run dev --workspace=backend\" \"npm run dev --workspace=web\"",
+    "start": "node backend/src/server.js",
     "test": "vitest run",
     "test:watch": "vitest",
     "build": "npm run build --workspace=backend && npm run build --workspace=web",
@@ -19,7 +20,8 @@
     "db:migrate": "npm run db:migrate --workspace=backend",
     "db:seed": "npm run db:seed --workspace=backend",
     "db:verify": "npm run db:verify --workspace=backend",
-    "test:concurrency": "npm run test:concurrency --workspace=backend"
+    "test:concurrency": "npm run test:concurrency --workspace=backend",
+    "smoke:live": "node backend/src/scripts/smokeLive.js"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.3",
