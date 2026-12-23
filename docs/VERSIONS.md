@@ -68,6 +68,15 @@ Zod v4 exposes top-level `z.url()` (used in `backend/src/config.js` for `WEB_ORI
 - No database migrations were needed in Phase 3 (the Phase 2 schema already supported nullable `users.email`/`password_hash`, nullable `profiles.default_budget`, `profiles.address_lat`/`address_lng`, and hashed `auth_tokens`).
 - Express sets `trust proxy` to `1` for Render so per-IP rate limiting reads client IPs correctly behind the proxy.
 
+## `@modelcontextprotocol/sdk@1.32.2` Verification
+
+Inspected `node_modules/@modelcontextprotocol/sdk/dist/esm/types.js`, `server/mcp.d.ts`, and `server/streamableHttp.d.ts`:
+
+- **Latest protocol version**: `2025-11-25`
+- **Supported protocol versions**: `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`, `2024-10-07`
+- **Stateless Streamable HTTP**: `StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })` creates no in-memory sessions; a new `McpServer` and transport are created per `POST /mcp` request and closed on response close.
+- **Zod v4 compatibility**: `McpServer.registerTool` natively accepts Zod v4 raw shapes for `inputSchema` and `outputSchema`.
+
 ## Phase 4 & Cold-Start Notes
 
 - No new npm packages were added in Phase 4.
