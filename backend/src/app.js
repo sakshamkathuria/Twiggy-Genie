@@ -3,14 +3,17 @@ import cors from 'cors';
 import { HttpError } from './lib/errors.js';
 import { logServerError } from './lib/logger.js';
 import { createAuthRouter } from './routes/authRoutes.js';
+import { createCartRouter } from './routes/cartRoutes.js';
 import { createCatalogRouter } from './routes/catalogRoutes.js';
 import { createEvalRouter } from './routes/evalRoutes.js';
+import { createOrderRouter } from './routes/orderRoutes.js';
 import { createProfileRouter } from './routes/profileRoutes.js';
 
 export function createApp(config, deps = {}) {
   const app = express();
   const clock = deps.clock ?? (() => new Date());
   const skipOpenHoursCheck = deps.skipOpenHoursCheck ?? config.SKIP_OPEN_HOURS_CHECK;
+  const simulatorSpeed = deps.simulatorSpeed ?? config.SIMULATOR_SPEED ?? 1;
 
   // Render runs a single reverse proxy hop in front of Express.
   app.set('trust proxy', 1);
@@ -56,6 +59,27 @@ export function createApp(config, deps = {}) {
       '/api/restaurants',
       createCatalogRouter({ db: deps.db, clock, skipOpenHoursCheck })
     );
+    app.use(
+      '/api/cart',
+      createCartRouter({
+        db: deps.db,
+        pool: deps.pool,
+        clock,
+        skipOpenHoursCheck,
+        retry: deps.retry,
+      })
+    );
+    app.use(
+      '/api/orders',
+      createOrderRouter({
+        db: deps.db,
+        pool: deps.pool,
+        clock,
+        skipOpenHoursCheck,
+        simulatorSpeed,
+        retry: deps.retry,
+      })
+    );
   }
 
   app.use((err, _req, res, _next) => {
@@ -63,6 +87,9 @@ export function createApp(config, deps = {}) {
       const body = { error: err.message };
       if (err.code) {
         body.code = err.code;
+      }
+      if (err.extra) {
+        Object.assign(body, err.extra);
       }
       if (err.details !== undefined) {
         body.details = err.details;
