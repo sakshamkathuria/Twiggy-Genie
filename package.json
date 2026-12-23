@@ -18,7 +18,8 @@
     "db:generate": "npm run db:generate --workspace=backend",
     "db:migrate": "npm run db:migrate --workspace=backend",
     "db:seed": "npm run db:seed --workspace=backend",
-    "db:verify": "npm run db:verify --workspace=backend"
+    "db:verify": "npm run db:verify --workspace=backend",
+    "test:concurrency": "npm run test:concurrency --workspace=backend"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.3",

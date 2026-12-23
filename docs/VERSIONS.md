@@ -68,6 +68,17 @@ Zod v4 exposes top-level `z.url()` (used in `backend/src/config.js` for `WEB_ORI
 - No database migrations were needed in Phase 3 (the Phase 2 schema already supported nullable `users.email`/`password_hash`, nullable `profiles.default_budget`, `profiles.address_lat`/`address_lng`, and hashed `auth_tokens`).
 - Express sets `trust proxy` to `1` for Render so per-IP rate limiting reads client IPs correctly behind the proxy.
 
+## Phase 4 & Cold-Start Notes
+
+- No new npm packages were added in Phase 4.
+- Added migration `backend/drizzle/0001_silly_ultron.sql`:
+  - `acknowledgements.max_total` (nullable int, `>= 0`)
+  - `confirmations.max_total` (nullable int, `>= 0`)
+  - `orders.confirmation_id` (nullable unique uuid FK -> `confirmations.id`)
+  - `orders.longest_prep_minutes` (int, default 0, `>= 0`)
+  - `orders.eta_minutes` (int, default 0, `>= 0`)
+- Added `pg.Pool` defaults (`connectionTimeoutMillis: 15000`, `idleTimeoutMillis: 30000`) plus a pool `'error'` handler, structured JSON error logging (scrubs DB URLs and bearer tokens), and safe transient DB retries (max 2 retries, never retries after `COMMIT` is sent).
+
 ## `npm audit` Summary
 
 After Phase 2 (`pg`, `drizzle-kit`, `@electric-sql/pglite`), `npm audit` reported **10 moderate severity vulnerabilities** in transitive dependencies (6 from Phase 1 via `@google-cloud/vertexai` / `gtoken`, plus 4 moderate vulnerabilities introduced by `drizzle-kit`'s transitive esbuild-kit toolchain). No `--force` fixes were applied.
