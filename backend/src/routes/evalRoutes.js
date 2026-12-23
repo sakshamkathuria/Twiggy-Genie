@@ -5,7 +5,7 @@ import { createEvalToken } from '../services/authService.js';
 const EVAL_RATE_LIMIT_MAX = 300;
 const EVAL_RATE_LIMIT_WINDOW_MS = 60 * 1000;
 
-export function createEvalRouter({ db, clock, evalTokenTtlDays }) {
+export function createEvalRouter({ db, pool, clock, evalTokenTtlDays, transactionRunner, retry }) {
   const router = Router();
   const limiter = createRateLimiter({
     max: EVAL_RATE_LIMIT_MAX,
@@ -24,6 +24,9 @@ export function createEvalRouter({ db, clock, evalTokenTtlDays }) {
       const result = await createEvalToken(db, req.body, {
         now: clock,
         evalTokenTtlDays,
+        pool,
+        transactionRunner,
+        retry,
       });
       res.status(200).json(result);
     } catch (err) {

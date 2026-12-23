@@ -6,7 +6,7 @@ import { login, logout, signup } from '../services/authService.js';
 const LOGIN_MAX_FAILURES = 5;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 
-export function createAuthRouter({ db, clock }) {
+export function createAuthRouter({ db, pool, clock, transactionRunner, retry }) {
   const router = Router();
   const requireAuth = createRequireAuth(db, clock);
   const failedLoginLimiter = createRateLimiter({
@@ -17,7 +17,7 @@ export function createAuthRouter({ db, clock }) {
 
   router.post('/signup', async (req, res, next) => {
     try {
-      const result = await signup(db, req.body, { now: clock });
+      const result = await signup(db, req.body, { now: clock, pool, transactionRunner, retry });
       res.status(201).json(result);
     } catch (err) {
       next(err);

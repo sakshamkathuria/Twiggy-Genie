@@ -2,12 +2,29 @@ import { resolve } from 'node:path';
 import pg from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { PROJECT_ROOT } from '../env.js';
+import { logServerError } from '../lib/logger.js';
 import * as schema from './schema.js';
 
 export const MIGRATIONS_DIR = resolve(PROJECT_ROOT, 'backend', 'drizzle');
 
-export function createPgDb(connectionString) {
-  const pool = new pg.Pool({ connectionString });
+export const DEFAULT_POOL_OPTIONS = {
+  connectionTimeoutMillis: 15_000,
+  idleTimeoutMillis: 30_000,
+  max: 10,
+};
+
+export function createPgDb(connectionString, poolOptions = {}) {
+  const pool = new pg.Pool({
+    ...DEFAULT_POOL_OPTIONS,
+    ...poolOptions,
+    connectionString,
+  });
+
+  // Prevent dropped idle connections (e.g. Neon suspend) from crashing the process.
+  pool.on('error', (err) => {
+    logServerError('pg.pool idle error', err);
+  });
+
   const db = drizzle(pool, { schema });
   return { db, pool };
 }

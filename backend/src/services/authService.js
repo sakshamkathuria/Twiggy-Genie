@@ -1,5 +1,6 @@
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import { authTokens, profiles, users } from '../db/schema.js';
+import { runSafeTransaction } from '../db/tx.js';
 import {
   generateOpaqueToken,
   hashPassword,
@@ -7,6 +8,7 @@ import {
   verifyPassword,
 } from '../lib/crypto.js';
 import { HttpError } from '../lib/errors.js';
+import { withDbRetry } from '../lib/retry.js';
 import {
   authResponseSchema,
   evalTokenInputSchema,
@@ -60,14 +62,14 @@ export async function resolveUserByToken(db, rawToken, { now = () => new Date() 
   };
 }
 
-export async function signup(db, rawInput, { now = () => new Date() } = {}) {
+export async function signup(db, rawInput, { now = () => new Date(), pool, transactionRunner, retry } = {}) {
   const parsed = signupInputSchema.safeParse(rawInput);
   if (!parsed.success) {
     throw new HttpError(400, 'Invalid signup input', parsed.error.issues);
   }
 
   const { email, password, profile } = parsed.data;
-  const cityRow = await resolveCanonicalCity(db, profile.address.city);
+  const cityRow = await withDbRetry(() => resolveCanonicalCity(db, profile.address.city), retry);
   const lat = profile.address.lat ?? null;
   const lng = profile.address.lng ?? null;
   assertCoordsWithinCity(cityRow, lat, lng);
@@ -81,43 +83,47 @@ export async function signup(db, rawInput, { now = () => new Date() } = {}) {
 
   let createdProfile;
   try {
-    createdProfile = await db.transaction(async (tx) => {
-      const [user] = await tx
-        .insert(users)
-        .values({
-          email,
-          password_hash: passwordHash,
-          created_at: issuedAt,
-        })
-        .returning({ id: users.id });
+    createdProfile = await runSafeTransaction(
+      db,
+      async (tx) => {
+        const [user] = await tx
+          .insert(users)
+          .values({
+            email,
+            password_hash: passwordHash,
+            created_at: issuedAt,
+          })
+          .returning({ id: users.id });
 
-      const [profileRow] = await tx
-        .insert(profiles)
-        .values({
+        const [profileRow] = await tx
+          .insert(profiles)
+          .values({
+            user_id: user.id,
+            diet: profile.diet,
+            allergens: uniqueAllergens,
+            default_budget: profile.budget ?? null,
+            address_street: profile.address.street,
+            address_area: profile.address.area,
+            address_city: cityRow.name,
+            address_pincode: profile.address.pincode,
+            address_lat: lat,
+            address_lng: lng,
+            updated_at: issuedAt,
+          })
+          .returning();
+
+        await tx.insert(authTokens).values({
           user_id: user.id,
-          diet: profile.diet,
-          allergens: uniqueAllergens,
-          default_budget: profile.budget ?? null,
-          address_street: profile.address.street,
-          address_area: profile.address.area,
-          address_city: cityRow.name,
-          address_pincode: profile.address.pincode,
-          address_lat: lat,
-          address_lng: lng,
-          updated_at: issuedAt,
-        })
-        .returning();
+          token_hash: tokenHash,
+          kind: 'session',
+          expires_at: expiresAt,
+          created_at: issuedAt,
+        });
 
-      await tx.insert(authTokens).values({
-        user_id: user.id,
-        token_hash: tokenHash,
-        kind: 'session',
-        expires_at: expiresAt,
-        created_at: issuedAt,
-      });
-
-      return profileRow;
-    });
+        return profileRow;
+      },
+      { pool, transactionRunner, ...retry }
+    );
   } catch (err) {
     if (isUniqueViolation(err)) {
       throw new HttpError(409, 'Email is already registered');
@@ -201,7 +207,7 @@ export async function logout(db, rawToken, { now = () => new Date() } = {}) {
 export async function createEvalToken(
   db,
   rawInput,
-  { now = () => new Date(), evalTokenTtlDays = 90 } = {}
+  { now = () => new Date(), evalTokenTtlDays = 90, pool, transactionRunner, retry } = {}
 ) {
   const parsed = evalTokenInputSchema.safeParse(rawInput);
   if (!parsed.success) {
@@ -209,45 +215,49 @@ export async function createEvalToken(
   }
 
   const { diet, allergens, city, budget } = parsed.data;
-  const cityRow = await resolveCanonicalCity(db, city);
+  const cityRow = await withDbRetry(() => resolveCanonicalCity(db, city), retry);
   const uniqueAllergens = [...new Set(allergens)];
   const rawToken = generateOpaqueToken();
   const tokenHash = hashToken(rawToken);
   const issuedAt = now();
   const expiresAt = new Date(issuedAt.getTime() + evalTokenTtlDays * MS_PER_DAY);
 
-  await db.transaction(async (tx) => {
-    const [user] = await tx
-      .insert(users)
-      .values({
-        email: null,
-        password_hash: null,
+  await runSafeTransaction(
+    db,
+    async (tx) => {
+      const [user] = await tx
+        .insert(users)
+        .values({
+          email: null,
+          password_hash: null,
+          created_at: issuedAt,
+        })
+        .returning({ id: users.id });
+
+      await tx.insert(profiles).values({
+        user_id: user.id,
+        diet,
+        allergens: uniqueAllergens,
+        default_budget: budget ?? null,
+        address_street: `${cityRow.name} City Centre`,
+        address_area: 'City Centre',
+        address_city: cityRow.name,
+        address_pincode: '000000',
+        address_lat: cityRow.lat,
+        address_lng: cityRow.lng,
+        updated_at: issuedAt,
+      });
+
+      await tx.insert(authTokens).values({
+        user_id: user.id,
+        token_hash: tokenHash,
+        kind: 'eval',
+        expires_at: expiresAt,
         created_at: issuedAt,
-      })
-      .returning({ id: users.id });
-
-    await tx.insert(profiles).values({
-      user_id: user.id,
-      diet,
-      allergens: uniqueAllergens,
-      default_budget: budget ?? null,
-      address_street: `${cityRow.name} City Centre`,
-      address_area: 'City Centre',
-      address_city: cityRow.name,
-      address_pincode: '000000',
-      address_lat: cityRow.lat,
-      address_lng: cityRow.lng,
-      updated_at: issuedAt,
-    });
-
-    await tx.insert(authTokens).values({
-      user_id: user.id,
-      token_hash: tokenHash,
-      kind: 'eval',
-      expires_at: expiresAt,
-      created_at: issuedAt,
-    });
-  });
+      });
+    },
+    { pool, transactionRunner, ...retry }
+  );
 
   return evalTokenOutputSchema.parse({ token: rawToken });
 }

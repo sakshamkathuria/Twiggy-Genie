@@ -7,7 +7,7 @@ loadRootEnv();
 
 const config = loadConfig(process.env);
 const poolBundle = config.DATABASE_URL ? createPgDb(config.DATABASE_URL) : null;
-const app = createApp(config, poolBundle ? { db: poolBundle.db } : {});
+const app = createApp(config, poolBundle ? { db: poolBundle.db, pool: poolBundle.pool } : {});
 
 const server = app.listen(config.PORT, () => {
   console.log(`Twiggy Genie backend listening on http://localhost:${config.PORT}`);

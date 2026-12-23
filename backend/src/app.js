@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import { HttpError } from './lib/errors.js';
+import { logServerError } from './lib/logger.js';
 import { createAuthRouter } from './routes/authRoutes.js';
 import { createCatalogRouter } from './routes/catalogRoutes.js';
 import { createEvalRouter } from './routes/evalRoutes.js';
@@ -29,13 +30,25 @@ export function createApp(config, deps = {}) {
   });
 
   if (deps.db) {
-    app.use('/api/auth', createAuthRouter({ db: deps.db, clock }));
+    app.use(
+      '/api/auth',
+      createAuthRouter({
+        db: deps.db,
+        pool: deps.pool,
+        clock,
+        transactionRunner: deps.transactionRunner,
+        retry: deps.retry,
+      })
+    );
     app.use(
       '/api/eval',
       createEvalRouter({
         db: deps.db,
+        pool: deps.pool,
         clock,
         evalTokenTtlDays: config.EVAL_TOKEN_TTL_DAYS,
+        transactionRunner: deps.transactionRunner,
+        retry: deps.retry,
       })
     );
     app.use('/api/profile', createProfileRouter({ db: deps.db, clock }));
@@ -48,20 +61,26 @@ export function createApp(config, deps = {}) {
   app.use((err, _req, res, _next) => {
     if (err instanceof HttpError) {
       const body = { error: err.message };
+      if (err.code) {
+        body.code = err.code;
+      }
       if (err.details !== undefined) {
         body.details = err.details;
+      }
+      if (err.statusCode >= 500) {
+        logServerError('http error', err);
       }
       res.status(err.statusCode).json(body);
       return;
     }
 
     if (err?.type === 'entity.parse.failed' || (err instanceof SyntaxError && err.status === 400)) {
-      res.status(400).json({ error: 'Invalid JSON body' });
+      res.status(400).json({ error: 'Invalid JSON body', code: 'INVALID_JSON' });
       return;
     }
 
-    console.error('Unhandled server error:', err?.message ?? 'Unknown error');
-    res.status(500).json({ error: 'Internal server error' });
+    logServerError('unhandled server error', err);
+    res.status(500).json({ error: 'Internal server error', code: 'INTERNAL_ERROR' });
   });
 
   return app;
