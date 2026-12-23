@@ -6,6 +6,7 @@ import { createAuthRouter } from './routes/authRoutes.js';
 import { createCartRouter } from './routes/cartRoutes.js';
 import { createCatalogRouter } from './routes/catalogRoutes.js';
 import { createEvalRouter } from './routes/evalRoutes.js';
+import { createMcpRouter } from './routes/mcpRoutes.js';
 import { createOrderRouter } from './routes/orderRoutes.js';
 import { createProfileRouter } from './routes/profileRoutes.js';
 
@@ -75,6 +76,18 @@ export function createApp(config, deps = {}) {
         db: deps.db,
         pool: deps.pool,
         clock,
+        skipOpenHoursCheck,
+        simulatorSpeed,
+        retry: deps.retry,
+      })
+    );
+    app.use(
+      '/mcp',
+      createMcpRouter({
+        db: deps.db,
+        pool: deps.pool,
+        clock,
+        webOrigin: config.WEB_ORIGIN,
         skipOpenHoursCheck,
         simulatorSpeed,
         retry: deps.retry,
