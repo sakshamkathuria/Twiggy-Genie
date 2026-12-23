@@ -122,7 +122,7 @@ describe('Part A: cold-start logging, transient retries, and commit safety', () 
   });
 
   it('formatErrorChain preserves name, code, message, and cause chain while scrubbing secrets', () => {
-    const root = new Error('connect failed for postgresql://alice:secret@example.neon.tech/db');
+    const root = new Error('connect failed for postgresql://alice:secret@example.invalid/db');
     root.code = 'ECONNRESET';
     const outer = new Error('Failed query with Bearer super-secret-token-123');
     outer.cause = root;
@@ -135,5 +135,62 @@ describe('Part A: cold-start logging, transient retries, and commit safety', () 
     expect(chain[1].code).toBe('ECONNRESET');
     expect(chain[1].message).not.toContain('alice:secret');
     expect(chain[1].message).toContain('[REDACTED_DATABASE_URL]');
+  });
+
+  it('wakeDatabase and runMigrateWorkflow retry transient failures and fail cleanly on permanent ones', async () => {
+    const { wakeDatabase } = await import('../src/db/client.js');
+    const { runMigrateWorkflow } = await import('../src/db/migrate.js');
+
+    let wakeCalls = 0;
+    let migrateCalls = 0;
+    const flakyPool = {
+      async query() {
+        wakeCalls += 1;
+        if (wakeCalls === 1) {
+          const err = new Error('the database system is starting up');
+          err.code = '57P03';
+          throw err;
+        }
+        return { rows: [{ '?column?': 1 }] };
+      },
+    };
+
+    await runMigrateWorkflow({
+      pool: flakyPool,
+      db: {},
+      retryOpts: { backoffMs: [0, 0] },
+      migrateFn: async () => {
+        migrateCalls += 1;
+      },
+    });
+    expect(wakeCalls).toBe(2);
+    expect(migrateCalls).toBe(1);
+
+    let permCalls = 0;
+    const deadPool = {
+      async query() {
+        permCalls += 1;
+        const err = new Error('Connection terminated unexpectedly');
+        err.code = 'ECONNRESET';
+        throw err;
+      },
+    };
+    await expect(
+      wakeDatabase(deadPool, { backoffMs: [0, 0] })
+    ).rejects.toMatchObject({ statusCode: 503, code: 'SERVICE_UNAVAILABLE' });
+    expect(permCalls).toBe(3);
+
+    // SQL / constraint error during wake/migrate is never retried.
+    let sqlCalls = 0;
+    const sqlErrPool = {
+      async query() {
+        sqlCalls += 1;
+        const err = new Error('syntax error at or near SELECT');
+        err.code = '42601';
+        throw err;
+      },
+    };
+    await expect(wakeDatabase(sqlErrPool, { backoffMs: [0, 0] })).rejects.toThrow(/syntax error/);
+    expect(sqlCalls).toBe(1);
   });
 });

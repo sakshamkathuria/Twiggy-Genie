@@ -3,7 +3,9 @@ import { fileURLToPath } from 'node:url';
 import { eq, sql } from 'drizzle-orm';
 import { loadRootEnv } from '../env.js';
 import { requireDatabaseUrl } from '../config.js';
-import { createPgDb } from './client.js';
+import { logServerError } from '../lib/logger.js';
+import { withDbRetry } from '../lib/retry.js';
+import { createPgDb, wakeDatabase } from './client.js';
 import {
   cities,
   dishes,
@@ -97,7 +99,8 @@ async function main() {
   const databaseUrl = requireDatabaseUrl(process.env);
   const { db, pool } = createPgDb(databaseUrl);
   try {
-    const report = await verifyDatabase(db);
+    await wakeDatabase(pool);
+    const report = await withDbRetry(() => verifyDatabase(db));
     console.log(JSON.stringify(report, null, 2));
   } finally {
     await pool.end();
@@ -107,7 +110,7 @@ async function main() {
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   main().catch((err) => {
-    console.error('Verification failed:', err.message);
+    logServerError('db:verify failed', err);
     process.exit(1);
   });
 }

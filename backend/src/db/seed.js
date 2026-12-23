@@ -5,9 +5,11 @@ import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { PROJECT_ROOT, loadRootEnv } from '../env.js';
 import { requireDatabaseUrl } from '../config.js';
+import { logServerError } from '../lib/logger.js';
 import { ALLERGENS, VEG_TYPES } from './constants.js';
-import { createPgDb } from './client.js';
+import { createPgDb, wakeDatabase } from './client.js';
 import { cities, dishes, restaurants } from './schema.js';
+import { runSafeTransaction } from './tx.js';
 
 export const restaurantRecordSchema = z
   .object({
@@ -117,65 +119,69 @@ function chunk(items, size) {
  * users, profiles, auth_tokens, carts, cart_items, acknowledgements,
  * confirmations, orders, or order_items.
  */
-export async function seedDatabase(db, dataset) {
+export async function seedDatabase(db, dataset, options = {}) {
   const validated = validateDataset(dataset);
   const cityRows = computeCities(validated.restaurants);
 
-  await db.transaction(async (tx) => {
-    if (cityRows.length > 0) {
-      await tx
-        .insert(cities)
-        .values(cityRows)
-        .onConflictDoUpdate({
-          target: cities.name,
-          set: {
-            lat: sql`excluded.lat`,
-            lng: sql`excluded.lng`,
-          },
-        });
-    }
+  await runSafeTransaction(
+    db,
+    async (tx) => {
+      if (cityRows.length > 0) {
+        await tx
+          .insert(cities)
+          .values(cityRows)
+          .onConflictDoUpdate({
+            target: cities.name,
+            set: {
+              lat: sql`excluded.lat`,
+              lng: sql`excluded.lng`,
+            },
+          });
+      }
 
-    for (const batch of chunk(validated.restaurants, 100)) {
-      await tx
-        .insert(restaurants)
-        .values(batch)
-        .onConflictDoUpdate({
-          target: restaurants.id,
-          set: {
-            name: sql`excluded.name`,
-            city: sql`excluded.city`,
-            cuisine: sql`excluded.cuisine`,
-            description: sql`excluded.description`,
-            lat: sql`excluded.lat`,
-            lng: sql`excluded.lng`,
-            rating: sql`excluded.rating`,
-            open_hours: sql`excluded.open_hours`,
-            is_open: sql`excluded.is_open`,
-            price_band: sql`excluded.price_band`,
-          },
-        });
-    }
+      for (const batch of chunk(validated.restaurants, 100)) {
+        await tx
+          .insert(restaurants)
+          .values(batch)
+          .onConflictDoUpdate({
+            target: restaurants.id,
+            set: {
+              name: sql`excluded.name`,
+              city: sql`excluded.city`,
+              cuisine: sql`excluded.cuisine`,
+              description: sql`excluded.description`,
+              lat: sql`excluded.lat`,
+              lng: sql`excluded.lng`,
+              rating: sql`excluded.rating`,
+              open_hours: sql`excluded.open_hours`,
+              is_open: sql`excluded.is_open`,
+              price_band: sql`excluded.price_band`,
+            },
+          });
+      }
 
-    for (const batch of chunk(validated.dishes, 500)) {
-      await tx
-        .insert(dishes)
-        .values(batch)
-        .onConflictDoUpdate({
-          target: dishes.id,
-          set: {
-            restaurant_id: sql`excluded.restaurant_id`,
-            name: sql`excluded.name`,
-            veg_type: sql`excluded.veg_type`,
-            jain_friendly: sql`excluded.jain_friendly`,
-            spice_level: sql`excluded.spice_level`,
-            allergens: sql`excluded.allergens`,
-            price: sql`excluded.price`,
-            prep_minutes: sql`excluded.prep_minutes`,
-            rating: sql`excluded.rating`,
-          },
-        });
-    }
-  });
+      for (const batch of chunk(validated.dishes, 500)) {
+        await tx
+          .insert(dishes)
+          .values(batch)
+          .onConflictDoUpdate({
+            target: dishes.id,
+            set: {
+              restaurant_id: sql`excluded.restaurant_id`,
+              name: sql`excluded.name`,
+              veg_type: sql`excluded.veg_type`,
+              jain_friendly: sql`excluded.jain_friendly`,
+              spice_level: sql`excluded.spice_level`,
+              allergens: sql`excluded.allergens`,
+              price: sql`excluded.price`,
+              prep_minutes: sql`excluded.prep_minutes`,
+              rating: sql`excluded.rating`,
+            },
+          });
+      }
+    },
+    options
+  );
 
   return {
     cities: cityRows.length,
@@ -196,7 +202,8 @@ async function main() {
   const dataset = loadDatasetFromDisk();
   const { db, pool } = createPgDb(databaseUrl);
   try {
-    const counts = await seedDatabase(db, dataset);
+    await wakeDatabase(pool);
+    const counts = await seedDatabase(db, dataset, { pool });
     console.log(
       `Seeded successfully: ${counts.cities} cities, ${counts.restaurants} restaurants, ${counts.dishes} dishes.`
     );
@@ -208,7 +215,7 @@ async function main() {
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   main().catch((err) => {
-    console.error('Seed failed:', err.message);
+    logServerError('db:seed failed', err);
     process.exit(1);
   });
 }
