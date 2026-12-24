@@ -76,6 +76,14 @@ export function createConversationStore({
       return { conversation: fresh, wasReset: false };
     },
 
+    clearPendingApprovalsForUser(userId) {
+      for (const conv of store.values()) {
+        if (conv.userId === userId) {
+          conv.pendingApproval = null;
+        }
+      }
+    },
+
     size() {
       prune();
       return store.size;

@@ -7,6 +7,7 @@ import { createRequireAuth } from '../middleware/auth.js';
 const chatInputSchema = z.object({
   message: z.string().trim().min(1),
   conversation_id: z.string().trim().min(1).optional(),
+  approval_id: z.string().trim().min(1).optional(),
 });
 
 function writeSse(res, event, data) {
@@ -35,7 +36,7 @@ export function createChatRouter({
       return;
     }
 
-    const { message, conversation_id: conversationId } = parsed.data;
+    const { message, conversation_id: conversationId, approval_id: approvalId } = parsed.data;
 
     // Pre-check ownership and busy status before opening the SSE stream.
     try {
@@ -52,7 +53,7 @@ export function createChatRouter({
         return;
       }
 
-      if (!conversation.pendingApproval && !llmFactory && !apiKey) {
+      if (!conversation.pendingApproval && !approvalId && !llmFactory && !apiKey) {
         next(
           new HttpError(
             503,
@@ -87,6 +88,7 @@ export function createChatRouter({
         bearerToken: req.authToken,
         message,
         conversationId,
+        approvalId,
         conversationStore,
         quotaLimiter,
         mcpUrl,

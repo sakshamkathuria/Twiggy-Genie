@@ -132,7 +132,7 @@ function buildPendingApprovalFromPreview(preview) {
   return null;
 }
 
-async function callMcpToolDirect(mcpUrl, bearerToken, toolName, args) {
+export async function callMcpToolDirect(mcpUrl, bearerToken, toolName, args) {
   const client = new Client({ name: 'genie-gate', version: '1.0.0' });
   const transport = new StreamableHTTPClientTransport(new URL(mcpUrl), {
     requestInit: {
@@ -155,6 +155,7 @@ export async function runGenieTurn({
   bearerToken,
   message,
   conversationId,
+  approvalId,
   conversationStore,
   quotaLimiter,
   mcpUrl,
@@ -202,6 +203,22 @@ export async function runGenieTurn({
     // CLEAR YES PATH — Zero model calls, never blocked by Gemini quota limits
     // -----------------------------------------------------------------------
     const pending = conversation.pendingApproval;
+    if (approvalId && parseClearYes(trimmedMessage) && (!pending || pending.id !== approvalId)) {
+      const errPayload = {
+        code: 'STALE_APPROVAL',
+        message: 'This preview is no longer active or has changed. Please review the latest summary before confirming.',
+      };
+      safeEmit('error', errPayload);
+      safeEmit('text', { text: errPayload.message });
+      safeEmit('done', {
+        llm_calls: 0,
+        tool_calls: 0,
+        usage: { prompt_tokens: 0, output_tokens: 0, total_tokens: 0 },
+        latency_ms: Date.now() - startedAt,
+      });
+      return;
+    }
+
     if (pending && parseClearYes(trimmedMessage)) {
       const now = clock();
       // Clear immediately before awaiting network so double-yes cannot race.

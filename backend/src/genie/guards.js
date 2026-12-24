@@ -253,7 +253,16 @@ export function compactToolResult(toolName, rawResult) {
       ...(clean.named_restaurant_status
         ? { named: clean.named_restaurant_status }
         : {}),
-      ...(clean.closed_matches ? { closed_matches: clean.closed_matches } : {}),
+      ...(clean.closed_matches
+        ? {
+            closed_matches: clean.closed_matches,
+            ...(clean.total_restaurants === 0 && clean.closed_matches.dishes > 0
+              ? {
+                  note: `All matching restaurants are closed by opening hours; next open at ${clean.closed_matches.next_open_at}. Do not search again.`,
+                }
+              : {}),
+          }
+        : {}),
       restaurants: clean.restaurants.slice(0, 5).map((r) => ({
         id: r.id,
         name: r.name,

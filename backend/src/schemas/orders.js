@@ -4,6 +4,18 @@ import { cartItemOutputSchema } from './cart.js';
 
 export const confirmationReasonSchema = z.enum(['above_2000', 'over_budget']);
 
+export const addressSnapshotSchema = z
+  .object({
+    street: z.string(),
+    area: z.string(),
+    city: z.string(),
+    pincode: z.string(),
+    // Explicit bounds match DB checks and make Zod v4 emit portable anyOf instead of type:["number","null"].
+    lat: z.number().min(-90).max(90).nullable(),
+    lng: z.number().min(-180).max(180).nullable(),
+  })
+  .strict();
+
 export const previewOrderInputSchema = z.object({
   max_total: z.number().int().min(0).nullable().optional(),
   acknowledgement_id: z.string().trim().min(1).optional(),
@@ -18,6 +30,7 @@ export const previewNeedsConfirmationOutputSchema = z
     max_total: z.number().int().min(0).nullable(),
     restaurant_id: z.string(),
     eta_minutes: z.number().int().min(0),
+    address: addressSnapshotSchema.optional(),
     items: z.array(cartItemOutputSchema),
     expires_at: z.string(),
   })
@@ -32,6 +45,7 @@ export const previewReadyOutputSchema = z
     max_total: z.number().int().min(0).nullable(),
     restaurant_id: z.string(),
     eta_minutes: z.number().int().min(0),
+    address: addressSnapshotSchema.optional(),
     items: z.array(cartItemOutputSchema),
     expires_at: z.string(),
   })
@@ -48,18 +62,6 @@ export const orderItemOutputSchema = z
     price: z.number().int().min(0),
     quantity: z.number().int().min(1),
     line_total: z.number().int().min(0),
-  })
-  .strict();
-
-export const addressSnapshotSchema = z
-  .object({
-    street: z.string(),
-    area: z.string(),
-    city: z.string(),
-    pincode: z.string(),
-    // Explicit bounds match DB checks and make Zod v4 emit portable anyOf instead of type:["number","null"].
-    lat: z.number().min(-90).max(90).nullable(),
-    lng: z.number().min(-180).max(180).nullable(),
   })
   .strict();
 

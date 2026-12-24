@@ -143,13 +143,6 @@ describe('Fix 2: closed_matches at 01:36 IST and stopping repeat searches', () =
           parts: [{ functionCall: { name: 'search_restaurants', args: { min_spice: 3, max_price: 300 } } }],
         },
       },
-      // Second call tries to search again — code must block it!
-      {
-        content: {
-          role: 'model',
-          parts: [{ functionCall: { name: 'search_restaurants', args: { max_price: 500 } } }],
-        },
-      },
       {
         content: {
           role: 'model',
@@ -174,5 +167,49 @@ describe('Fix 2: closed_matches at 01:36 IST and stopping repeat searches', () =
     });
     const allText = events.filter((e) => e.event === 'text').map((e) => e.data.text).join('');
     expect(allText).toContain('10:00 IST');
+    const doneEvent = events.find((e) => e.event === 'done');
+    expect(doneEvent?.data.llm_calls).toBeLessThanOrEqual(2);
+  });
+
+  it('blocks a repeat search_restaurants call in the same turn after closed_matches is found', async () => {
+    const tokRes = await fetch(`${baseUrl}/api/eval/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ diet: 'veg', allergens: ['peanut'], city: 'Bengaluru' }),
+    });
+    const { token } = await tokRes.json();
+
+    steps = [
+      {
+        content: {
+          role: 'model',
+          parts: [{ functionCall: { name: 'search_restaurants', args: { min_spice: 3, max_price: 300 } } }],
+        },
+      },
+      // Second call tries to search again — code must block it!
+      {
+        content: {
+          role: 'model',
+          parts: [{ functionCall: { name: 'search_restaurants', args: { max_price: 500 } } }],
+        },
+      },
+      {
+        content: {
+          role: 'model',
+          parts: [{ text: 'All matching places open at 10:00 IST.' }],
+        },
+      },
+    ];
+
+    const res = await fetch(`${baseUrl}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ message: 'something spicy under 300' }),
+    });
+    const events = parseSse(await res.text());
+    const toolCalls = events.filter((e) => e.event === 'tool_call' && e.data.name === 'search_restaurants');
+    expect(toolCalls).toHaveLength(1);
+    const closedEvent = events.find((e) => e.event === 'closed');
+    expect(closedEvent?.data?.next_open_at).toBe('10:00 IST');
   });
 });

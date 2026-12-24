@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNull, sql } from 'drizzle-orm';
 import {
   acknowledgements,
   cartItems,
@@ -113,6 +113,15 @@ export async function previewOrder(
         profile,
       });
 
+      const previewAddress = {
+        street: profile.address_street,
+        area: profile.address_area,
+        city: profile.address_city,
+        pincode: profile.address_pincode,
+        lat: profile.address_lat ?? null,
+        lng: profile.address_lng ?? null,
+      };
+
       const reasons = computeReasons(snapshot.total, profile);
 
       // Step 2: acknowledgement_id provided
@@ -203,6 +212,7 @@ export async function previewOrder(
           max_total: maxTotal,
           restaurant_id: snapshot.restaurant.id,
           eta_minutes: snapshot.etaMinutes,
+          address: previewAddress,
           items: snapshot.items,
           expires_at: expiresAt.toISOString(),
         });
@@ -240,6 +250,7 @@ export async function previewOrder(
           max_total: inputMaxTotal,
           restaurant_id: snapshot.restaurant.id,
           eta_minutes: snapshot.etaMinutes,
+          address: previewAddress,
           items: snapshot.items,
           expires_at: expiresAt.toISOString(),
         });
@@ -277,6 +288,7 @@ export async function previewOrder(
         max_total: inputMaxTotal,
         restaurant_id: snapshot.restaurant.id,
         eta_minutes: snapshot.etaMinutes,
+        address: previewAddress,
         items: snapshot.items,
         expires_at: expiresAt.toISOString(),
       });
@@ -427,6 +439,32 @@ export async function placeOrder(
     },
     { pool, ...retry }
   );
+}
+
+export async function listRecentOrders(
+  db,
+  userId,
+  { limit = 10, now = () => new Date(), simulatorSpeed = 1 } = {}
+) {
+  const safeLimit = Math.max(1, Math.min(20, Number(limit) || 10));
+  const orderRows = await db
+    .select()
+    .from(orders)
+    .where(eq(orders.user_id, userId))
+    .orderBy(desc(orders.placed_at))
+    .limit(safeLimit);
+
+  const currentTime = now();
+  const results = [];
+  for (const order of orderRows) {
+    const items = await db
+      .select()
+      .from(orderItems)
+      .where(eq(orderItems.order_id, order.id))
+      .orderBy(asc(orderItems.dish_id));
+    results.push(formatOrderOutput(order, items, currentTime, simulatorSpeed));
+  }
+  return results;
 }
 
 export async function trackOrder(

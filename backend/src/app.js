@@ -58,45 +58,6 @@ export function createApp(config, deps = {}) {
         retry: deps.retry,
       })
     );
-    app.use('/api/profile', createProfileRouter({ db: deps.db, clock }));
-    app.use(
-      '/api/restaurants',
-      createCatalogRouter({ db: deps.db, clock, skipOpenHoursCheck })
-    );
-    app.use(
-      '/api/cart',
-      createCartRouter({
-        db: deps.db,
-        pool: deps.pool,
-        clock,
-        skipOpenHoursCheck,
-        retry: deps.retry,
-      })
-    );
-    app.use(
-      '/api/orders',
-      createOrderRouter({
-        db: deps.db,
-        pool: deps.pool,
-        clock,
-        skipOpenHoursCheck,
-        simulatorSpeed,
-        retry: deps.retry,
-      })
-    );
-    app.use(
-      '/mcp',
-      createMcpRouter({
-        db: deps.db,
-        pool: deps.pool,
-        clock,
-        webOrigin: config.WEB_ORIGIN,
-        skipOpenHoursCheck,
-        simulatorSpeed,
-        retry: deps.retry,
-      })
-    );
-
     const conversationStore =
       deps.conversationStore ?? createConversationStore({ clock });
     const quotaLimiter =
@@ -115,6 +76,48 @@ export function createApp(config, deps = {}) {
         : config.GOOGLE_GENAI_API_KEY ||
           process.env.GOOGLE_API_KEY ||
           process.env.GEMINI_API_KEY;
+
+    app.use('/api/profile', createProfileRouter({ db: deps.db, clock }));
+    app.use(
+      '/api/restaurants',
+      createCatalogRouter({ db: deps.db, clock, skipOpenHoursCheck })
+    );
+    app.use(
+      '/api/cart',
+      createCartRouter({
+        db: deps.db,
+        pool: deps.pool,
+        clock,
+        skipOpenHoursCheck,
+        retry: deps.retry,
+        conversationStore,
+      })
+    );
+    app.use(
+      '/api/orders',
+      createOrderRouter({
+        db: deps.db,
+        pool: deps.pool,
+        clock,
+        skipOpenHoursCheck,
+        simulatorSpeed,
+        mcpUrl,
+        statusPollMs: deps.statusPollMs,
+        retry: deps.retry,
+      })
+    );
+    app.use(
+      '/mcp',
+      createMcpRouter({
+        db: deps.db,
+        pool: deps.pool,
+        clock,
+        webOrigin: config.WEB_ORIGIN,
+        skipOpenHoursCheck,
+        simulatorSpeed,
+        retry: deps.retry,
+      })
+    );
 
     app.use(
       '/api/chat',

@@ -6,6 +6,7 @@ import { logServerError } from '../lib/logger.js';
 import { cartOutputSchema, QUANTITY_MAX, QUANTITY_MIN } from '../schemas/cart.js';
 import { menuOutputSchema, searchRestaurantsOutputSchema } from '../schemas/catalog.js';
 import {
+  addressSnapshotSchema,
   confirmationReasonSchema,
   orderOutputSchema,
 } from '../schemas/orders.js';
@@ -33,6 +34,7 @@ const previewOrderMcpOutputSchema = z.object({
   max_total: z.number().int().min(0).nullable(),
   restaurant_id: z.string(),
   eta_minutes: z.number().int().min(0),
+  address: addressSnapshotSchema.optional(),
   items: z.array(cartItemOutputSchema),
   expires_at: z.string(),
 });

@@ -7,9 +7,15 @@ import {
   viewCart,
 } from '../services/cartService.js';
 
-export function createCartRouter({ db, pool, clock, skipOpenHoursCheck, retry }) {
+export function createCartRouter({ db, pool, clock, skipOpenHoursCheck, retry, conversationStore }) {
   const router = Router();
   const requireAuth = createRequireAuth(db, clock);
+
+  function invalidateApprovals(userId) {
+    if (conversationStore?.clearPendingApprovalsForUser) {
+      conversationStore.clearPendingApprovalsForUser(userId);
+    }
+  }
 
   router.get('/', requireAuth, async (req, res, next) => {
     try {
@@ -28,6 +34,7 @@ export function createCartRouter({ db, pool, clock, skipOpenHoursCheck, retry })
         pool,
         retry,
       });
+      invalidateApprovals(req.userId);
       res.status(200).json(result);
     } catch (err) {
       next(err);
@@ -42,6 +49,7 @@ export function createCartRouter({ db, pool, clock, skipOpenHoursCheck, retry })
         pool,
         retry,
       });
+      invalidateApprovals(req.userId);
       res.status(200).json(result);
     } catch (err) {
       next(err);
@@ -56,6 +64,7 @@ export function createCartRouter({ db, pool, clock, skipOpenHoursCheck, retry })
         pool,
         retry,
       });
+      invalidateApprovals(req.userId);
       res.status(200).json(result);
     } catch (err) {
       next(err);
