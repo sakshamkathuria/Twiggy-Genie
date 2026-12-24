@@ -1,0 +1,275 @@
+const CLEAR_YES_PHRASES = new Set([
+  'yes',
+  'y',
+  'yeah',
+  'yep',
+  'yup',
+  'confirm',
+  'confirmed',
+  'go ahead',
+  'place it',
+  'place the order',
+  'order it',
+  'confirm order',
+  'confirm it',
+  'proceed',
+  'haan',
+  'ha',
+  'han',
+  'yes please',
+  'sure go ahead',
+  'ok place it',
+  'okay place it',
+]);
+
+export function parseClearYes(text) {
+  if (typeof text !== 'string') return false;
+  const normalized = text
+    .trim()
+    .toLowerCase()
+    .replace(/[.!]+$/g, '')
+    .replace(/\s+/g, ' ');
+  return CLEAR_YES_PHRASES.has(normalized);
+}
+
+/**
+ * Extracts explicit price caps (e.g. "under Rs 300", "below 300", "max ₹500")
+ * while ignoring time/distance phrases ("under 30 minutes", "within 5 km").
+ */
+export function parsePriceCap(text) {
+  if (typeof text !== 'string') return null;
+  const candidates = [];
+
+  // Match currency-prefixed or cap-keyword-prefixed numbers, explicitly rejecting unit words right after.
+  const patterns = [
+    /(?:under|below|max(?:imum)?|at\s+most|within|up\s*to|less\s+than|budget(?:\s+of)?|<=?)\s*(?:rs\.?|inr|₹)?\s*(\d{2,6})(?!\s*(?:min(?:ute)?s?|hrs?|hours?|km|k|m|sec(?:ond)?s?|people|persons|items?|dishes?|plates?|%))/gi,
+    /(?:rs\.?|₹|inr)\s*(\d{2,6})\s*(?:max(?:imum)?|or\s+less|cap|limit)/gi,
+  ];
+
+  for (const re of patterns) {
+    let match;
+    while ((match = re.exec(text)) !== null) {
+      const value = Number(match[1]);
+      if (Number.isInteger(value) && value > 0) {
+        candidates.push(value);
+      }
+    }
+  }
+
+  if (candidates.length === 0) return null;
+  return Math.min(...candidates);
+}
+
+const ALLERGEN_PATTERNS = [
+  ['peanut', /\b(?:no\s+peanuts?|peanut[-\s]*free|without\s+peanuts?|allergic\s+to\s+peanuts?|peanut\s+allergy|avoid\s+peanuts?)\b/i],
+  ['tree_nut', /\b(?:no\s+(?:tree\s+)?nuts?|nut[-\s]*free|tree[-\s]?nut[-\s]*free|without\s+(?:tree\s+)?nuts?|allergic\s+to\s+(?:tree\s+)?nuts?|nut\s+allergy|avoid\s+(?:tree\s+)?nuts?)\b/i],
+  ['dairy', /\b(?:no\s+dairy|dairy[-\s]*free|without\s+dairy|allergic\s+to\s+dairy|dairy\s+allergy|lactose[-\s]*free|no\s+milk)\b/i],
+  ['gluten', /\b(?:no\s+gluten|gluten[-\s]*free|without\s+gluten|allergic\s+to\s+gluten|gluten\s+allergy|avoid\s+gluten)\b/i],
+  ['soy', /\b(?:no\s+soy(?:a)?|soy[-\s]*free|without\s+soy(?:a)?|allergic\s+to\s+soy(?:a)?|soy\s+allergy|avoid\s+soy(?:a)?)\b/i],
+  ['egg', /\b(?:no\s+eggs?|egg[-\s]*free|without\s+eggs?|allergic\s+to\s+eggs?|egg\s+allergy|avoid\s+eggs?)\b/i],
+  ['shellfish', /\b(?:no\s+shellfish|shellfish[-\s]*free|without\s+shellfish|allergic\s+to\s+shellfish|shellfish\s+allergy|avoid\s+shellfish)\b/i],
+];
+
+const ALLERGEN_KEYWORDS = [
+  ['peanut', /\bpeanuts?\b/i],
+  ['tree_nut', /\b(?:tree\s+)?nuts?\b/i],
+  ['dairy', /\b(?:dairy|lactose|milk)\b/i],
+  ['gluten', /\bgluten\b/i],
+  ['soy', /\bsoy(?:a)?\b/i],
+  ['egg', /\beggs?\b/i],
+  ['shellfish', /\bshellfish\b/i],
+];
+
+const EXCLUSION_CLAUSE_RE =
+  /(?:allergic\s+to|allergy\s+to|avoid|without|no|exclude|can(?:'|no)?t\s+(?:eat|have))\s+([^.!?;]+)/gi;
+
+export function parseStatedAllergens(text) {
+  if (typeof text !== 'string') return [];
+  const found = new Set();
+  for (const [allergen, re] of ALLERGEN_PATTERNS) {
+    if (re.test(text)) found.add(allergen);
+  }
+  // Also catch lists inside exclusion clauses, e.g. "allergic to dairy and gluten".
+  EXCLUSION_CLAUSE_RE.lastIndex = 0;
+  let match;
+  while ((match = EXCLUSION_CLAUSE_RE.exec(text)) !== null) {
+    const clause = match[1];
+    for (const [allergen, re] of ALLERGEN_KEYWORDS) {
+      if (re.test(clause)) found.add(allergen);
+    }
+  }
+  return [...found];
+}
+
+export function parseStatedDiet(text) {
+  if (typeof text !== 'string') return null;
+  if (/\b(?:i\s+am|i'm|strictly|only|need|want)?\s*jain\b/i.test(text)) {
+    return 'jain';
+  }
+  if (/\b(?:i\s+am\s+vegetarian|i'm\s+vegetarian|i\s+am\s+veg|i'm\s+veg|pure\s+veg|strictly\s+veg(?:etarian)?)\b/i.test(text)) {
+    return 'veg';
+  }
+  if (/\b(?:i\s+am\s+eggetarian|i'm\s+eggetarian|strictly\s+eggetarian)\b/i.test(text)) {
+    return 'eggetarian';
+  }
+  return null;
+}
+
+export function stripDescriptionRecursive(value) {
+  if (Array.isArray(value)) {
+    return value.map(stripDescriptionRecursive);
+  }
+  if (!value || typeof value !== 'object') {
+    return value;
+  }
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (k === 'description') continue;
+    out[k] = stripDescriptionRecursive(v);
+  }
+  return out;
+}
+
+export function extractSeenDishesFromToolResult(toolName, result) {
+  const dishes = [];
+  if (!result || typeof result !== 'object') return dishes;
+
+  if (toolName === 'search_restaurants' && Array.isArray(result.restaurants)) {
+    for (const r of result.restaurants) {
+      if (Array.isArray(r.dishes)) {
+        for (const d of r.dishes) {
+          if (d?.id) {
+            dishes.push({
+              dish_id: d.id,
+              name: d.name,
+              veg_type: d.veg_type,
+              jain_friendly: d.jain_friendly ?? undefined,
+              allergens: d.allergens ?? [],
+            });
+          }
+        }
+      }
+    }
+  } else if (toolName === 'get_menu' && Array.isArray(result.dishes)) {
+    for (const d of result.dishes) {
+      if (d?.id) {
+        dishes.push({
+          dish_id: d.id,
+          name: d.name,
+          veg_type: d.veg_type,
+          jain_friendly: d.jain_friendly,
+          allergens: d.allergens ?? [],
+        });
+      }
+    }
+  } else if (
+    (toolName === 'view_cart' ||
+      toolName === 'add_to_cart' ||
+      toolName === 'update_cart_item' ||
+      toolName === 'remove_from_cart') &&
+    Array.isArray(result.items)
+  ) {
+    for (const item of result.items) {
+      if (item?.dish_id) {
+        dishes.push({
+          dish_id: item.dish_id,
+          name: item.name,
+          veg_type: item.veg_type,
+          jain_friendly: item.jain_friendly,
+          allergens: item.allergens ?? [],
+        });
+      }
+    }
+  }
+  return dishes;
+}
+
+export function compactToolResult(toolName, rawResult) {
+  const clean = stripDescriptionRecursive(rawResult);
+  if (!clean || typeof clean !== 'object') return clean;
+
+  if (toolName === 'search_restaurants' && Array.isArray(clean.restaurants)) {
+    return {
+      total_restaurants: clean.total_restaurants,
+      total_dishes: clean.total_dishes,
+      ...(clean.named_restaurant_status
+        ? { named_restaurant_status: clean.named_restaurant_status }
+        : {}),
+      restaurants: clean.restaurants.slice(0, 5).map((r) => ({
+        id: r.id,
+        name: r.name,
+        cuisine: r.cuisine,
+        rating: r.rating,
+        eta_minutes: r.eta_minutes,
+        matching_dish_count: r.matching_dish_count,
+        dishes: (r.dishes ?? []).slice(0, 5).map((d) => ({
+          id: d.id,
+          name: d.name,
+          price: d.price,
+          veg_type: d.veg_type,
+          spice_level: d.spice_level,
+          allergens: d.allergens,
+          eta_minutes: d.eta_minutes,
+        })),
+      })),
+    };
+  }
+
+  if (toolName === 'get_menu' && Array.isArray(clean.dishes)) {
+    return {
+      restaurant: {
+        id: clean.restaurant?.id,
+        name: clean.restaurant?.name,
+        city: clean.restaurant?.city,
+        cuisine: clean.restaurant?.cuisine,
+        is_open: clean.restaurant?.is_open,
+        open_hours: clean.restaurant?.open_hours,
+      },
+      total_dishes: clean.total_dishes,
+      allowed_count: clean.allowed_count,
+      dishes: clean.dishes.map((d) => ({
+        id: d.id,
+        name: d.name,
+        price: d.price,
+        veg_type: d.veg_type,
+        jain_friendly: d.jain_friendly,
+        spice_level: d.spice_level,
+        allergens: d.allergens,
+        eta_minutes: d.eta_minutes,
+        allowed: d.allowed,
+        blocked_reasons: d.blocked_reasons,
+      })),
+    };
+  }
+
+  return clean;
+}
+
+export function summarizeToolResult(toolName, result) {
+  if (!result || typeof result !== 'object') return 'done';
+  if (result.error || result.code) {
+    return `error: ${result.code ?? 'FAILED'} - ${result.message ?? result.error}`;
+  }
+  switch (toolName) {
+    case 'search_restaurants':
+      if (result.named_restaurant_status && result.named_restaurant_status.match_type !== 'exact') {
+        return `named match: ${result.named_restaurant_status.match_type} (${result.named_restaurant_status.matches?.length ?? 0} candidates)`;
+      }
+      return `${result.total_restaurants ?? 0} restaurants, ${result.total_dishes ?? 0} matching dishes`;
+    case 'get_menu':
+      return `${result.restaurant?.name ?? 'restaurant'}: ${result.allowed_count ?? 0}/${result.total_dishes ?? 0} allowed`;
+    case 'view_cart':
+    case 'add_to_cart':
+    case 'update_cart_item':
+    case 'remove_from_cart':
+      return `${result.items?.length ?? 0} item(s), total Rs ${result.total ?? 0}`;
+    case 'preview_order':
+      return `${result.status}, total Rs ${result.total ?? 0}`;
+    case 'place_order':
+    case 'track_order':
+    case 'cancel_order':
+      return `order ${result.status}, total Rs ${result.total ?? 0}`;
+    default:
+      return 'done';
+  }
+}
