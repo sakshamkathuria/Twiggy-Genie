@@ -2,7 +2,16 @@
 
 Food ordering backend, remote MCP server, and AI web agent (Genie).
 
-Currently at **Phase 5 (Part 1): Stateless Remote MCP Server at `/mcp` and Deploy Readiness**.
+Currently at **Phase 6: Auth & Profile Web Screens and MCP Schema Portability**.
+
+## Web App (`web/`, Vercel)
+
+- Routes: `/login`, `/signup`, `/profile` (signed-out users redirect to `/login`; signed-in users redirect to `/profile`).
+- Reads only `VITE_API_URL` from the root `.env` (trailing slash stripped). Vercel builds fail loudly if `VITE_API_URL` is unset.
+- `web/vercel.json` rewrites all routes to `/index.html` for client-side routing.
+- Wakes the backend with `GET /health` on load, shows a waking-up notice after 3 seconds, uses a 120-second timeout, never retries signup automatically, and handles `401` by clearing the session token and redirecting to `/login`.
+- Optional location coordinates use browser geolocation (`Use my current location` / `Clear location`), keep saved coordinates on other edits, and clear them automatically when the city changes.
+- To deploy on Vercel: set **Root Directory** to `web`, **Environment Variable** `VITE_API_URL=https://<your-render-url>`, and ensure `WEB_ORIGIN` on Render matches your Vercel URL exactly.
 
 ## Workspace Layout
 

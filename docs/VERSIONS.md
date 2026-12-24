@@ -32,11 +32,15 @@ All direct dependencies use exact pins (no `^` or `~`) with `package-lock.json` 
 | `drizzle-kit` | `backend` (dev) | `0.31.11` | `2026-09-21T10:06:58.727Z` |
 | `react` | `web` | `19.3.1` | `2026-10-14T16:47:15.290Z` |
 | `react-dom` | `web` | `19.3.1` | `2026-10-14T16:49:10.081Z` |
+| `react-router-dom` | `web` | `7.18.7` | `2026-11-24T18:02:11.155Z` |
 | `vite` | `web` | `8.4.2` | `2026-12-08T08:02:45.290Z` |
 | `@vitejs/plugin-react` | `web` | `6.3.1` | `2026-12-02T07:43:16.887Z` |
 | `tailwindcss` | `web` | `4.3.5` | `2026-11-06T15:16:02.164Z` |
 | `@tailwindcss/vite` | `web` | `4.3.5` | `2026-11-06T15:16:27.506Z` |
 | `@electric-sql/pglite` | root (dev) | `0.6.3` | `2026-12-08T18:14:02.125Z` |
+| `@testing-library/react` | root (dev) | `16.3.3` | `2026-08-27T17:41:18.735Z` |
+| `@testing-library/jest-dom` | root (dev) | `8.0.0` | `2026-11-19T03:09:34.583Z` |
+| `jsdom` | root (dev) | `31.1.0` | `2026-12-10T10:49:57.130Z` |
 | `vitest` | root (dev) | `5.1.2` | `2026-11-25T11:52:10.118Z` |
 | `supertest` | root (dev) | `7.3.2` | `2026-11-07T09:08:00.147Z` |
 | `concurrently` | root (dev) | `10.1.0` | `2026-12-02T05:54:34.857Z` |
