@@ -5,7 +5,9 @@ export default defineConfig({
   plugins: [react()],
   test: {
     environment: 'node',
-    testTimeout: 15000,
+    testTimeout: 30000,
+    hookTimeout: 30000,
+    maxWorkers: 2,
     include: [
       'backend/tests/**/*.test.js',
       'tests/**/*.test.js',

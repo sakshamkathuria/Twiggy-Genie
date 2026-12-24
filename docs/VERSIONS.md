@@ -101,6 +101,13 @@ Inspected `node_modules/@modelcontextprotocol/sdk/dist/esm/types.js`, `server/mc
 - Verified against Google AI Studio docs: Gemini API daily quotas (RPD) reset at **midnight Pacific Time (`America/Los_Angeles`)**.
 - Verified `@google/adk@2.6.0` types: `BaseLlm`, `Gemini`, `LlmAgent`, `Runner`, `InMemorySessionService`, `McpToolset` (`transportOptions.requestInit.headers`), `createRunConfig({ maxLlmCalls })`, `beforeToolCallback`, and `afterToolCallback`.
 
+## Phase 8 Notes
+
+- No new npm packages were added in Phase 8.
+- No database migrations were added in Phase 8.
+- No new environment variables were added in Phase 8.
+- Added `textAccumulator.js` (multi-part non-thought text streaming), `closed_matches` with IST `next_open_at` in catalog search, monotonic preference guards, and `compactLlmRequestTools` (strips `response`/`responseJsonSchema` from Gemini requests only; MCP `tools/list` keeps full schemas).
+
 ## `npm audit` Summary
 
 After Phase 2 (`pg`, `drizzle-kit`, `@electric-sql/pglite`), `npm audit` reported **10 moderate severity vulnerabilities** in transitive dependencies (6 from Phase 1 via `@google-cloud/vertexai` / `gtoken`, plus 4 moderate vulnerabilities introduced by `drizzle-kit`'s transitive esbuild-kit toolchain). No `--force` fixes were applied.

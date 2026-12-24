@@ -2,11 +2,13 @@
 
 Food ordering backend, remote MCP server, and AI web agent (Genie).
 
-Currently at **Phase 7: Genie Agent (Backend Only) and Gemini Quota Guardrails**.
+Currently at **Phase 8: Chat UI and Genie Fixes (1–4)**.
 
 ## Web App (`web/`, Vercel)
 
-- Routes: `/login`, `/signup`, `/profile` (signed-out users redirect to `/login`; signed-in users redirect to `/profile`).
+- Routes: `/login`, `/signup`, `/chat` (default after login), `/profile` (signed-out users redirect to `/login`; signed-in users redirect to `/chat`).
+- `/chat`: SSE streaming chat over `POST /api/chat` (`fetch` with `Authorization` header, never in URLs), collapsible tool trace (no tokens/raw errors), live cart panel (drawer on mobile) with qty/remove controls, preview confirmation card(s) built strictly from `preview` events (two-step cards above Rs 2000 / over budget), live order card over `GET /api/orders/:id/stream` (zero model calls, stops at `DELIVERED`/`CANCELLED`), and order Cancel via `POST /api/orders/:id/cancel-mcp` (zero model calls).
+- Restores cart (`GET /api/cart`) and active/most recent order (`GET /api/orders`) after reload. Never uses `dangerouslySetInnerHTML`. Never auto-resends a chat message.
 - Reads only `VITE_API_URL` from the root `.env` (trailing slash stripped). Vercel builds fail loudly if `VITE_API_URL` is unset.
 - `web/vercel.json` rewrites all routes to `/index.html` for client-side routing.
 - Wakes the backend with `GET /health` on load, shows a waking-up notice after 3 seconds, uses a 120-second timeout, never retries signup automatically, and handles `401` by clearing the session token and redirecting to `/login`.
@@ -126,13 +128,17 @@ Set on Render (never put `TEST_DATABASE_URL` on Render):
 - `GEMINI_DAILY_LIMIT=450` (persistent DB counter, resets midnight Pacific Time)
 - `GENIE_USER_DAILY_MESSAGES=30` (persistent per-user daily message limit for model turns)
 
-## Genie Agent (`POST /api/chat`)
+## Genie Agent (`POST /api/chat`) and Order Routes
 
-- Streams Server-Sent Events (SSE) over `POST /api/chat` with `Authorization: Bearer <token>` and body `{ message, conversation_id? }`.
-- Events: `conversation`, `waiting`, `text`, `tool_call`, `tool_result`, `cart`, `preview`, `order`, `error`, `done`. Sends `: heartbeat` comments every 15 seconds.
+- Streams Server-Sent Events (SSE) over `POST /api/chat` with `Authorization: Bearer <token>` and body `{ message, conversation_id?, approval_id? }`.
+- Events: `conversation`, `waiting`, `text`, `tool_call`, `tool_result`, `cart`, `closed`, `preview`, `order`, `error`, `done`. Sends `: heartbeat` comments every 15 seconds.
+- `GET /api/orders`: returns the authenticated user's recent orders.
+- `GET /api/orders/:id/stream`: owner-only SSE stream of live order status updates (0 model calls; stops at `DELIVERED` or `CANCELLED`).
+- `POST /api/orders/:id/cancel-mcp`: cancels an order through MCP `cancel_order` (0 model calls).
 - Reaches tools exclusively through per-request `McpToolset` against `/mcp` using the user's bearer token.
 - `place_order` is excluded from the model's tools AND denied in `beforeToolCallback`. Model cannot pass `acknowledgement_id`.
-- Only a clear yes (`yes`, `confirm`, `go ahead`, `place it`, `haan`, etc.) executes the pending `preview_order` acknowledgement or `place_order` directly in code — using **0 model calls** and bypassing quota limits. High-value (> Rs 2000) or over-budget orders require **two separate yeses**.
+- Only a clear yes (`yes`, `confirm`, `go ahead`, `place it`, `haan`, etc.) executes the pending `preview_order` acknowledgement or `place_order` directly in code — using **0 model calls** and bypassing quota limits. High-value (> Rs 2000) or over-budget orders require **two separate yeses**. When the user confirms via the UI card, `approval_id` must match the active pending preview or the server rejects it with `STALE_APPROVAL`.
+- Phase 8 fixes: emits every visible non-thought text part cleanly (`textAccumulator.js`), adds `closed_matches` with `next_open_at` in IST and stops repeat searches when restaurants are closed by hours, enforces spice/price/ETA preferences monotonically with at most one disclosed broadening, and strips verbose `response` JSON Schemas from LLM requests + compacts tool results (~77.7% smaller measured prompt payload).
 
 ## Rules
 
