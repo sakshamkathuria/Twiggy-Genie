@@ -22,6 +22,64 @@ const CLEAR_YES_PHRASES = new Set([
   'okay place it',
 ]);
 
+export function parseEtaCap(text) {
+  if (typeof text !== 'string') return null;
+  const re =
+    /(?:under|below|within|in|max(?:imum)?|at\s+most|arrives?\s+in|deliver(?:ed|y)?\s+in|less\s+than)\s*(\d{1,3})\s*(?:min(?:ute)?s?|m)\b/gi;
+  const candidates = [];
+  let match;
+  while ((match = re.exec(text)) !== null) {
+    const val = Number(match[1]);
+    if (Number.isInteger(val) && val > 0) candidates.push(val);
+  }
+  return candidates.length > 0 ? Math.min(...candidates) : null;
+}
+
+/**
+ * Parses spice preferences from user text.
+ * - "spicy" sets min_spice 3.
+ * - "less spicy", "not spicy", "not too spicy", "mild" MUST NOT trigger min_spice 3,
+ *   and clear any previously active min_spice preference.
+ */
+export function parseSpicePreference(text) {
+  if (typeof text !== 'string') return null;
+
+  const isNegatedOrReduced =
+    /\b(?:less\s+spicy|not\s+(?:too\s+|very\s+)?spicy|no\s+spice|mild|low\s+spice|non[-\s]?spicy|less\s+spice)\b/i.test(
+      text
+    );
+
+  if (isNegatedOrReduced) {
+    const isMildOrNotSpicy = /\b(?:not\s+(?:too\s+|very\s+)?spicy|no\s+spice|mild|low\s+spice|non[-\s]?spicy)\b/i.test(
+      text
+    );
+    return {
+      clearMinSpice: true,
+      ...(isMildOrNotSpicy ? { maxSpice: 2 } : {}),
+    };
+  }
+
+  const explicitMin = /(?:spice\s*(?:level)?\s*(?:>=?|at\s+least|min)?\s*([1-5]))/i.exec(text);
+  if (explicitMin) {
+    return { minSpice: Number(explicitMin[1]), clearMaxSpice: true };
+  }
+
+  if (/\bspicy\b/i.test(text)) {
+    return { minSpice: 3, clearMaxSpice: true };
+  }
+
+  return null;
+}
+
+export function stripSpicyFromQuery(query) {
+  if (typeof query !== 'string') return query;
+  const cleaned = query
+    .replace(/\bspicy\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
 export function parseClearYes(text) {
   if (typeof text !== 'string') return false;
   const normalized = text

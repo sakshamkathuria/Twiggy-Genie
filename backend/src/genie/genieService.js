@@ -16,10 +16,13 @@ import {
   compactToolResult,
   extractSeenDishesFromToolResult,
   parseClearYes,
+  parseEtaCap,
   parsePriceCap,
+  parseSpicePreference,
   parseStatedAllergens,
   parseStatedDiet,
   stripDescriptionRecursive,
+  stripSpicyFromQuery,
   summarizeToolResult,
 } from './guards.js';
 import { createTextAccumulator } from './textAccumulator.js';
@@ -292,7 +295,18 @@ export async function runGenieTurn({
     // Update deterministic conversation guards from user text.
     const parsedCap = parsePriceCap(trimmedMessage);
     if (parsedCap !== null) {
-      conversation.priceCap = minDefined(conversation.priceCap, parsedCap);
+      conversation.priceCap = parsedCap;
+    }
+    const parsedEta = parseEtaCap(trimmedMessage);
+    if (parsedEta !== null) {
+      conversation.maxEta = parsedEta;
+    }
+    const parsedSpice = parseSpicePreference(trimmedMessage);
+    if (parsedSpice) {
+      if (parsedSpice.clearMinSpice) conversation.minSpice = null;
+      if (parsedSpice.clearMaxSpice) conversation.maxSpice = null;
+      if (parsedSpice.minSpice !== undefined) conversation.minSpice = parsedSpice.minSpice;
+      if (parsedSpice.maxSpice !== undefined) conversation.maxSpice = parsedSpice.maxSpice;
     }
     const statedAllergens = parseStatedAllergens(trimmedMessage);
     let addedConstraint = false;
@@ -346,9 +360,21 @@ export async function runGenieTurn({
 
     let lastPreviewPayload = null;
     let closedByHoursMatch = null;
+    let priorSearchArgs = null;
+    let broadenedCount = 0;
+    const broadenNotices = [];
     const sessionNotes = [];
     if (conversation.priceCap !== null) {
       sessionNotes.push(`Active price cap: Rs ${conversation.priceCap} (hard limit).`);
+    }
+    if (conversation.maxEta !== null) {
+      sessionNotes.push(`Active delivery time limit: ${conversation.maxEta} minutes.`);
+    }
+    if (conversation.minSpice !== null) {
+      sessionNotes.push(`Active min spice: ${conversation.minSpice}.`);
+    }
+    if (conversation.maxSpice !== null) {
+      sessionNotes.push(`Active max spice: ${conversation.maxSpice}.`);
     }
     if (conversation.extraAllergens.size > 0) {
       sessionNotes.push(
@@ -399,7 +425,7 @@ export async function runGenieTurn({
           callArgs.max_total = minDefined(conversation.priceCap, callArgs.max_total);
         }
 
-        // Compact search limit and tighten stated diet/allergens on search_restaurants.
+        // Compact search limit and enforce monotonic preferences on search_restaurants.
         if (name === 'search_restaurants') {
           if (closedByHoursMatch) {
             return {
@@ -407,6 +433,36 @@ export async function runGenieTurn({
               code: 'RESTAURANTS_CLOSED_HOURS',
               message: `Matching restaurants (${closedByHoursMatch.dishes} dishes across ${closedByHoursMatch.restaurants} restaurants) are currently closed by opening hours and open at ${closedByHoursMatch.next_open_at}. Do not search again; tell the user clearly.`,
             };
+          }
+
+          // Never send "spicy" as a dish-name query.
+          if (typeof callArgs.query === 'string') {
+            const stripped = stripSpicyFromQuery(callArgs.query);
+            if (stripped === undefined) delete callArgs.query;
+            else callArgs.query = stripped;
+          }
+
+          // Enforce stated price, ETA, spice, rating, veg, and allergen limits (model can only tighten).
+          if (conversation.priceCap !== null) {
+            callArgs.max_price = minDefined(conversation.priceCap, callArgs.max_price);
+          }
+          if (conversation.maxEta !== null) {
+            callArgs.max_eta = minDefined(conversation.maxEta, callArgs.max_eta);
+          }
+          if (conversation.minSpice !== null) {
+            callArgs.min_spice =
+              typeof callArgs.min_spice === 'number'
+                ? Math.max(conversation.minSpice, callArgs.min_spice)
+                : conversation.minSpice;
+          }
+          if (conversation.maxSpice !== null) {
+            callArgs.max_spice = minDefined(conversation.maxSpice, callArgs.max_spice);
+          }
+          if (conversation.minRating !== null) {
+            callArgs.min_rating =
+              typeof callArgs.min_rating === 'number'
+                ? Math.max(conversation.minRating, callArgs.min_rating)
+                : conversation.minRating;
           }
           if (typeof callArgs.limit !== 'number' || callArgs.limit > 5) {
             callArgs.limit = 5;
@@ -420,6 +476,41 @@ export async function runGenieTurn({
               ? mergeStricterDiet(conversation.extraDiet, callArgs.veg)
               : conversation.extraDiet;
           }
+
+          // Detect broadening of dish name (query) or cuisine; allow at most once and always notify.
+          if (priorSearchArgs) {
+            const broadenedWhat = [];
+            if (priorSearchArgs.query && callArgs.query !== priorSearchArgs.query) {
+              if (!callArgs.query) {
+                broadenedWhat.push(`removed dish-name filter "${priorSearchArgs.query}"`);
+              } else {
+                broadenedWhat.push(`changed dish-name filter from "${priorSearchArgs.query}" to "${callArgs.query}"`);
+              }
+            }
+            if (priorSearchArgs.cuisine && callArgs.cuisine !== priorSearchArgs.cuisine) {
+              if (!callArgs.cuisine) {
+                broadenedWhat.push(`removed cuisine filter "${priorSearchArgs.cuisine}"`);
+              } else {
+                broadenedWhat.push(`changed cuisine filter from "${priorSearchArgs.cuisine}" to "${callArgs.cuisine}"`);
+              }
+            }
+            if (broadenedWhat.length > 0) {
+              if (broadenedCount >= 1) {
+                return {
+                  isError: true,
+                  code: 'BROADEN_LIMIT_REACHED',
+                  message: 'Only one broadened alternative search is allowed per turn. Present the available options or ask the user.',
+                };
+              }
+              broadenedCount += 1;
+              const notice = `Broadened search: ${broadenedWhat.join(' and ')}.`;
+              broadenNotices.push(notice);
+            }
+          }
+          priorSearchArgs = {
+            query: callArgs.query,
+            cuisine: callArgs.cuisine,
+          };
         }
 
         // Guard add_to_cart against unseen dish ids and stated conversation diet/allergens.
@@ -579,6 +670,12 @@ export async function runGenieTurn({
         replyText = `${replyText}${suffix}`;
         safeEmit('text', { text: suffix });
       }
+    }
+
+    if (broadenNotices.length > 0) {
+      const noticeText = `\n\nNote: ${broadenNotices.join(' ')}`;
+      replyText = `${replyText}${noticeText}`;
+      safeEmit('text', { text: noticeText });
     }
 
     if (addedConstraint && !/profile/i.test(replyText)) {
