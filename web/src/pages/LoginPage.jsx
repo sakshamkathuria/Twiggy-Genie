@@ -34,7 +34,7 @@ export function LoginPage() {
         { onSlow: setWaking }
       );
       signInWithToken(data.token);
-      navigate('/profile', { replace: true });
+      navigate('/chat', { replace: true });
     } catch (err) {
       setFieldErrors(err.fieldErrors || {});
       setFormError(err.message || 'Unable to log in. Please try again.');

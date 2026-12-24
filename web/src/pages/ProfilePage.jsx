@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Layout } from '../components/Layout.jsx';
 import { ProfileFields } from '../components/ProfileFields.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -85,21 +86,29 @@ export function ProfilePage() {
     }
   };
 
-  const logoutButton = (
-    <button
-      type="button"
-      onClick={logout}
-      className="min-h-11 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-sm font-medium text-slate-200 transition hover:border-slate-500 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-    >
-      Log out
-    </button>
+  const headerActions = (
+    <div className="flex items-center gap-2">
+      <Link
+        to="/chat"
+        className="inline-flex min-h-11 items-center rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-sm font-medium text-amber-300 transition hover:bg-amber-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+      >
+        Chat
+      </Link>
+      <button
+        type="button"
+        onClick={logout}
+        className="min-h-11 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-sm font-medium text-slate-200 transition hover:border-slate-500 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+      >
+        Log out
+      </button>
+    </div>
   );
 
   return (
     <Layout
       title="Your profile"
       subtitle="Update your dietary preferences, allergens, budget, and delivery address."
-      headerRight={logoutButton}
+      headerRight={headerActions}
       waking={waking}
     >
       {loading ? (

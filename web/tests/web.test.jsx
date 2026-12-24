@@ -84,7 +84,7 @@ describe('Phase 6 web screens (mocked API)', () => {
     fireEvent.click(screen.getByRole('button', { name: /log in/i }));
     expect(await screen.findByText(/unable to reach the server/i)).toBeInTheDocument();
 
-    // Successful login redirects to /profile
+    // Successful login redirects to /chat (default route after login in Phase 8)
     fetchMock.mockImplementation(async (url) => {
       if (String(url).endsWith('/api/auth/login')) {
         return jsonResponse(200, {
@@ -98,19 +98,17 @@ describe('Phase 6 web screens (mocked API)', () => {
           },
         });
       }
-      if (String(url).endsWith('/api/profile')) {
-        return jsonResponse(200, {
-          diet: 'veg',
-          allergens: [],
-          budget: 500,
-          address: { street: '1 St', area: 'Indiranagar', city: 'Bengaluru', pincode: '560038', lat: null, lng: null },
-        });
+      if (String(url).endsWith('/api/cart')) {
+        return jsonResponse(200, { restaurant_id: null, items: [], total: 0 });
+      }
+      if (String(url).endsWith('/api/orders')) {
+        return jsonResponse(200, { orders: [] });
       }
       return jsonResponse(200, { status: 'ok' });
     });
 
     fireEvent.click(screen.getByRole('button', { name: /log in/i }));
-    expect(await screen.findByRole('heading', { name: /your profile/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /what are you craving today/i })).toBeInTheDocument();
     expect(getStoredToken()).toBe('tok-login-123');
   });
 
@@ -149,7 +147,7 @@ describe('Phase 6 web screens (mocked API)', () => {
     expect(await screen.findByText(/try logging in first/i)).toBeInTheDocument();
     expect(signupCalls).toBe(2);
 
-    // Happy signup
+    // Happy signup redirects to /chat
     fetchMock.mockImplementation(async (url) => {
       if (String(url).endsWith('/api/auth/signup')) {
         signupCalls += 1;
@@ -164,19 +162,17 @@ describe('Phase 6 web screens (mocked API)', () => {
           },
         });
       }
-      if (String(url).endsWith('/api/profile')) {
-        return jsonResponse(200, {
-          diet: 'veg',
-          allergens: [],
-          budget: null,
-          address: { street: '12 MG Road', area: 'Ashok Nagar', city: 'Bengaluru', pincode: '560001', lat: null, lng: null },
-        });
+      if (String(url).endsWith('/api/cart')) {
+        return jsonResponse(200, { restaurant_id: null, items: [], total: 0 });
+      }
+      if (String(url).endsWith('/api/orders')) {
+        return jsonResponse(200, { orders: [] });
       }
       return jsonResponse(200, { status: 'ok' });
     });
 
     fireEvent.click(screen.getByRole('button', { name: /sign up/i }));
-    expect(await screen.findByRole('heading', { name: /your profile/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /what are you craving today/i })).toBeInTheDocument();
     expect(getStoredToken()).toBe('tok-signup-1');
   });
 
