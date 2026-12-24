@@ -5,10 +5,13 @@ import { logServerError } from './lib/logger.js';
 import { createAuthRouter } from './routes/authRoutes.js';
 import { createCartRouter } from './routes/cartRoutes.js';
 import { createCatalogRouter } from './routes/catalogRoutes.js';
+import { createChatRouter } from './routes/chatRoutes.js';
 import { createEvalRouter } from './routes/evalRoutes.js';
 import { createMcpRouter } from './routes/mcpRoutes.js';
 import { createOrderRouter } from './routes/orderRoutes.js';
 import { createProfileRouter } from './routes/profileRoutes.js';
+import { createConversationStore } from './genie/conversationStore.js';
+import { createGeminiQuotaLimiter } from './genie/quota.js';
 
 export function createApp(config, deps = {}) {
   const app = express();
@@ -91,6 +94,40 @@ export function createApp(config, deps = {}) {
         skipOpenHoursCheck,
         simulatorSpeed,
         retry: deps.retry,
+      })
+    );
+
+    const conversationStore =
+      deps.conversationStore ?? createConversationStore({ clock });
+    const quotaLimiter =
+      deps.quotaLimiter ??
+      createGeminiQuotaLimiter({
+        db: deps.db,
+        rpmLimit: config.GEMINI_RPM ?? 12,
+        dailyLimit: config.GEMINI_DAILY_LIMIT ?? 450,
+        userDailyLimit: config.GENIE_USER_DAILY_MESSAGES ?? 30,
+        clock,
+      });
+    const mcpUrl = deps.mcpUrl ?? config.MCP_URL ?? `http://127.0.0.1:${config.PORT}/mcp`;
+    const apiKey =
+      deps.apiKey !== undefined
+        ? deps.apiKey
+        : config.GOOGLE_GENAI_API_KEY ||
+          process.env.GOOGLE_API_KEY ||
+          process.env.GEMINI_API_KEY;
+
+    app.use(
+      '/api/chat',
+      createChatRouter({
+        db: deps.db,
+        clock,
+        conversationStore,
+        quotaLimiter,
+        mcpUrl,
+        modelName: config.GEMINI_MODEL,
+        apiKey,
+        llmFactory: deps.llmFactory,
+        sleep: deps.sleep,
       })
     );
   }
