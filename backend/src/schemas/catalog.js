@@ -30,6 +30,10 @@ const excludeAllergensSchema = z.preprocess((v) => {
 export const searchRestaurantsInputSchema = z
   .object({
     query: z.preprocess((v) => (v === '' ? undefined : v), z.string().trim().min(1).optional()),
+    restaurant_name: z.preprocess(
+      (v) => (v === '' ? undefined : v),
+      z.string().trim().min(1).optional()
+    ),
     cuisine: z.preprocess((v) => (v === '' ? undefined : v), z.string().trim().min(1).optional()),
     veg: vegFilterSchema,
     max_price: optionalNumber(z.number().finite().min(0)),
@@ -98,11 +102,31 @@ export const searchRestaurantResultSchema = restaurantSummaryOutputSchema
   })
   .strict();
 
+export const namedRestaurantMatchSchema = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    city: z.string(),
+    is_open: z.boolean(),
+    open_hours: z.string(),
+    is_open_now: z.boolean(),
+  })
+  .strict();
+
+export const namedRestaurantStatusSchema = z
+  .object({
+    requested_name: z.string(),
+    match_type: z.enum(['exact', 'partial', 'none']),
+    matches: z.array(namedRestaurantMatchSchema),
+  })
+  .strict();
+
 export const searchRestaurantsOutputSchema = z
   .object({
     total_restaurants: z.number().int().min(0),
     total_dishes: z.number().int().min(0),
     restaurants: z.array(searchRestaurantResultSchema),
+    named_restaurant_status: namedRestaurantStatusSchema.optional(),
   })
   .strict();
 

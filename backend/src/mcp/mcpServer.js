@@ -106,9 +106,10 @@ export function createMcpServer({
     'search_restaurants',
     {
       description:
-        'Search open restaurants in the user city that have at least one dish matching the user diet, allergen rules, and optional filters. Request filters can only tighten diet or allergen exclusions, never loosen them. Never returns restaurant descriptions.',
+        'Search open restaurants in the user city that have at least one dish matching the user diet, allergen rules, and optional filters. Pass restaurant_name to check whether a named restaurant exists and is open (never treats a partial match as exact). Request filters can only tighten diet or allergen exclusions, never loosen them. Never returns restaurant descriptions.',
       inputSchema: {
         query: z.string().min(1).optional(),
+        restaurant_name: z.string().min(1).optional(),
         cuisine: z.string().min(1).optional(),
         veg: z.enum(['veg', 'jain', 'eggetarian', 'nonveg']).optional(),
         max_price: z.number().min(0).optional(),

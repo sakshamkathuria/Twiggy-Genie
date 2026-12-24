@@ -122,8 +122,59 @@ export async function searchRestaurants(
     .where(eq(restaurants.city, ctx.city))
     .orderBy(asc(restaurants.id));
 
+  let namedRestaurantStatus;
+  let candidateRestaurants = cityRestaurants;
+
+  if (filters.restaurant_name) {
+    const requested = filters.restaurant_name.trim();
+    const targetLower = requested.toLowerCase();
+    const exactMatches = cityRestaurants.filter(
+      (r) => r.name.trim().toLowerCase() === targetLower
+    );
+
+    const toMatchSummary = (r) => ({
+      id: r.id,
+      name: r.name,
+      city: r.city,
+      is_open: r.is_open,
+      open_hours: r.open_hours,
+      is_open_now: isRestaurantOpen(r, currentTime, skipOpenHoursCheck),
+    });
+
+    if (exactMatches.length > 0) {
+      namedRestaurantStatus = {
+        requested_name: requested,
+        match_type: 'exact',
+        matches: exactMatches.map(toMatchSummary),
+      };
+      candidateRestaurants = exactMatches;
+    } else {
+      const tokens = targetLower.split(/\s+/).filter((t) => t.length >= 2 && !/^\d+$/.test(t));
+      const partialMatches = cityRestaurants
+        .filter((r) => {
+          const nameLower = r.name.toLowerCase();
+          if (nameLower.includes(targetLower) || targetLower.includes(nameLower)) return true;
+          return tokens.length > 0 && tokens.some((tok) => nameLower.includes(tok));
+        })
+        .slice(0, 5);
+
+      namedRestaurantStatus = {
+        requested_name: requested,
+        match_type: partialMatches.length > 0 ? 'partial' : 'none',
+        matches: partialMatches.map(toMatchSummary),
+      };
+      // Never treat a partial match as exact: return no auto-selected restaurants.
+      return searchRestaurantsOutputSchema.parse({
+        total_restaurants: 0,
+        total_dishes: 0,
+        restaurants: [],
+        named_restaurant_status: namedRestaurantStatus,
+      });
+    }
+  }
+
   const cuisineFilter = filters.cuisine ? filters.cuisine.toLowerCase() : null;
-  const openRestaurants = cityRestaurants.filter((restaurant) => {
+  const openRestaurants = candidateRestaurants.filter((restaurant) => {
     if (!isRestaurantOpen(restaurant, currentTime, skipOpenHoursCheck)) {
       return false;
     }
@@ -141,6 +192,7 @@ export async function searchRestaurants(
       total_restaurants: 0,
       total_dishes: 0,
       restaurants: [],
+      ...(namedRestaurantStatus ? { named_restaurant_status: namedRestaurantStatus } : {}),
     });
   }
 
@@ -230,6 +282,7 @@ export async function searchRestaurants(
     total_restaurants: matchedRestaurants.length,
     total_dishes: totalDishes,
     restaurants: matchedRestaurants.slice(0, filters.limit).map(({ min_price: _minPrice, ...r }) => r),
+    ...(namedRestaurantStatus ? { named_restaurant_status: namedRestaurantStatus } : {}),
   });
 }
 
