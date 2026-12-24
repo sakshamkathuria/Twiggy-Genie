@@ -2,7 +2,7 @@
 
 Food ordering backend, remote MCP server, and AI web agent (Genie).
 
-Currently at **Phase 6: Auth & Profile Web Screens and MCP Schema Portability**.
+Currently at **Phase 7: Genie Agent (Backend Only) and Gemini Quota Guardrails**.
 
 ## Web App (`web/`, Vercel)
 
@@ -47,6 +47,7 @@ npm start                 # Production start (listens on 0.0.0.0 and PORT; requi
 npm test                  # Run Vitest unit, dataset, env, retry, PGlite DB, and Phase 3/4/5 tests
 npm run test:concurrency  # Run real Postgres concurrency checks against TEST_DATABASE_URL
 npm run smoke:live        # Run live MCP smoke check against BASE_URL
+npm run genie:models      # List models for GOOGLE_GENAI_API_KEY and send 1 tool-call probe to GEMINI_MODEL
 npm run build             # Syntax-check backend files and build web production bundle
 npm run db:generate       # Generate Drizzle SQL migrations from backend/src/db/schema.js
 npm run db:migrate        # Wake DB and apply committed migrations to DATABASE_URL
@@ -118,8 +119,20 @@ Set on Render (never put `TEST_DATABASE_URL` on Render):
 - `SKIP_OPEN_HOURS_CHECK=false` (keep `false` by default; only exact `"true"` skips IST hours; `is_open: false` is always enforced)
 - `SIMULATOR_SPEED=1`
 - `SESSION_SECRET` (optional for eval tokens; reserved for session config)
-- `GEMINI_MODEL=gemini-3.5-flash-lite` (used starting Phase 6)
-- `GOOGLE_GENAI_API_KEY` (used starting Phase 6; never commit)
+- `GEMINI_MODEL=gemini-3.5-flash-lite`
+- `GOOGLE_GENAI_API_KEY` (required for `/api/chat`; server still starts without it and returns `503`)
+- `MCP_URL` (optional; defaults to `http://127.0.0.1:<PORT>/mcp`)
+- `GEMINI_RPM=12` (sliding 60-second window)
+- `GEMINI_DAILY_LIMIT=450` (persistent DB counter, resets midnight Pacific Time)
+- `GENIE_USER_DAILY_MESSAGES=30` (persistent per-user daily message limit for model turns)
+
+## Genie Agent (`POST /api/chat`)
+
+- Streams Server-Sent Events (SSE) over `POST /api/chat` with `Authorization: Bearer <token>` and body `{ message, conversation_id? }`.
+- Events: `conversation`, `waiting`, `text`, `tool_call`, `tool_result`, `cart`, `preview`, `order`, `error`, `done`. Sends `: heartbeat` comments every 15 seconds.
+- Reaches tools exclusively through per-request `McpToolset` against `/mcp` using the user's bearer token.
+- `place_order` is excluded from the model's tools AND denied in `beforeToolCallback`. Model cannot pass `acknowledgement_id`.
+- Only a clear yes (`yes`, `confirm`, `go ahead`, `place it`, `haan`, etc.) executes the pending `preview_order` acknowledgement or `place_order` directly in code — using **0 model calls** and bypassing quota limits. High-value (> Rs 2000) or over-budget orders require **two separate yeses**.
 
 ## Rules
 

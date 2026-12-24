@@ -92,6 +92,15 @@ Inspected `node_modules/@modelcontextprotocol/sdk/dist/esm/types.js`, `server/mc
   - `orders.eta_minutes` (int, default 0, `>= 0`)
 - Added `pg.Pool` defaults (`connectionTimeoutMillis: 15000`, `idleTimeoutMillis: 30000`) plus a pool `'error'` handler, structured JSON error logging (scrubs DB URLs and bearer tokens), and safe transient DB retries (max 2 retries, never retries after `COMMIT` is sent).
 
+## Phase 7 & Quota Notes
+
+- No new npm packages were added in Phase 7 (`@google/adk@2.6.0` and `@modelcontextprotocol/sdk@1.32.2` were already pinned in Phase 1).
+- Added migration `backend/drizzle/0002_tense_machine_man.sql`:
+  - `gemini_daily_usage` (`quota_date` PK in Pacific Time `YYYY-MM-DD`, `request_count`, `updated_at`)
+  - `user_daily_messages` (composite PK `user_id`, `quota_date` in PT, `message_count`, `updated_at`)
+- Verified against Google AI Studio docs: Gemini API daily quotas (RPD) reset at **midnight Pacific Time (`America/Los_Angeles`)**.
+- Verified `@google/adk@2.6.0` types: `BaseLlm`, `Gemini`, `LlmAgent`, `Runner`, `InMemorySessionService`, `McpToolset` (`transportOptions.requestInit.headers`), `createRunConfig({ maxLlmCalls })`, `beforeToolCallback`, and `afterToolCallback`.
+
 ## `npm audit` Summary
 
 After Phase 2 (`pg`, `drizzle-kit`, `@electric-sql/pglite`), `npm audit` reported **10 moderate severity vulnerabilities** in transitive dependencies (6 from Phase 1 via `@google-cloud/vertexai` / `gtoken`, plus 4 moderate vulnerabilities introduced by `drizzle-kit`'s transitive esbuild-kit toolchain). No `--force` fixes were applied.
