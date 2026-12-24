@@ -22,6 +22,7 @@ import {
   stripDescriptionRecursive,
   summarizeToolResult,
 } from './guards.js';
+import { createTextAccumulator } from './textAccumulator.js';
 
 const APP_NAME = 'twiggy-genie';
 const MAX_LLM_CALLS_PER_TURN = 6;
@@ -515,7 +516,8 @@ export async function runGenieTurn({
         ? `Recent conversation:\n${recentHistory.map((h) => `${h.role}: ${h.text}`).join('\n')}\n\nUser message: `
         : '';
 
-    let finalText = '';
+    const accumulator = createTextAccumulator();
+    let emittedTextCount = 0;
     try {
       for await (const event of runner.runAsync({
         userId,
@@ -523,12 +525,14 @@ export async function runGenieTurn({
         newMessage: { role: 'user', parts: [{ text: `${contextPrefix}${trimmedMessage}` }] },
         runConfig: createRunConfig({ maxLlmCalls: MAX_LLM_CALLS_PER_TURN }),
       })) {
-        const parts = event?.content?.parts;
-        if (Array.isArray(parts) && event?.author === 'genie') {
-          for (const part of parts) {
-            if (typeof part?.text === 'string' && part.text.trim() !== '') {
-              finalText = part.text;
-            }
+        if (event?.author === 'genie') {
+          const chunk = accumulator.consume(event);
+          if (chunk && chunk.delta.length > 0) {
+            emittedTextCount += 1;
+            safeEmit('text', {
+              text: chunk.delta,
+              ...(chunk.partial ? { partial: true } : {}),
+            });
           }
         }
       }
@@ -537,16 +541,22 @@ export async function runGenieTurn({
       await toolset.close().catch(() => {});
     }
 
-    let replyText = finalText;
-    if (lastPreviewPayload && !replyText) {
+    let replyText = accumulator.getFullText();
+    if (lastPreviewPayload && !replyText.trim()) {
       replyText = formatPreviewPromptText(lastPreviewPayload);
+      safeEmit('text', { text: replyText });
+      emittedTextCount += 1;
     }
-    if (!replyText) {
+    if (!replyText.trim()) {
       replyText = 'Done.';
+      safeEmit('text', { text: replyText });
+      emittedTextCount += 1;
     }
 
     if (addedConstraint && !/profile/i.test(replyText)) {
-      replyText = `${replyText}\n\nTip: You can save this preference to your profile so it always applies.`;
+      const tip = '\n\nTip: You can save this preference to your profile so it always applies.';
+      replyText = `${replyText}${tip}`;
+      safeEmit('text', { text: tip });
     }
 
     // Store bounded history (without untrusted raw tool dumps).
@@ -556,7 +566,6 @@ export async function runGenieTurn({
       conversation.history = conversation.history.slice(-MAX_HISTORY_MESSAGES);
     }
 
-    safeEmit('text', { text: replyText });
     safeEmit('done', {
       llm_calls: llmStats.llmCalls,
       tool_calls: toolCallsCount,
