@@ -121,12 +121,21 @@ export const namedRestaurantStatusSchema = z
   })
   .strict();
 
+export const closedMatchesSchema = z
+  .object({
+    restaurants: z.number().int().min(0),
+    dishes: z.number().int().min(0),
+    next_open_at: z.string().min(1).nullable(),
+  })
+  .strict();
+
 export const searchRestaurantsOutputSchema = z
   .object({
     total_restaurants: z.number().int().min(0),
     total_dishes: z.number().int().min(0),
     restaurants: z.array(searchRestaurantResultSchema),
     named_restaurant_status: namedRestaurantStatusSchema.optional(),
+    closed_matches: closedMatchesSchema.optional(),
   })
   .strict();
 

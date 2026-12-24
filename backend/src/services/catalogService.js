@@ -9,7 +9,7 @@ import {
 } from '../lib/diet.js';
 import { HttpError } from '../lib/errors.js';
 import { computeEtaMinutes, haversineKm } from '../lib/geo.js';
-import { isRestaurantOpen } from '../lib/time.js';
+import { getEarliestNextOpenIST, isRestaurantOpen } from '../lib/time.js';
 import {
   menuOutputSchema,
   searchRestaurantsInputSchema,
@@ -174,20 +174,33 @@ export async function searchRestaurants(
   }
 
   const cuisineFilter = filters.cuisine ? filters.cuisine.toLowerCase() : null;
-  const openRestaurants = candidateRestaurants.filter((restaurant) => {
-    if (!isRestaurantOpen(restaurant, currentTime, skipOpenHoursCheck)) {
-      return false;
-    }
+  const openRestaurants = [];
+  const closedByHoursRestaurants = [];
+
+  for (const restaurant of candidateRestaurants) {
     if (cuisineFilter && !restaurant.cuisine.toLowerCase().includes(cuisineFilter)) {
-      return false;
+      continue;
     }
     if (filters.min_rating !== undefined && restaurant.rating < filters.min_rating) {
-      return false;
+      continue;
     }
-    return true;
-  });
+    // NEVER count is_open === false restaurants in either open or closed_matches.
+    if (!restaurant.is_open) {
+      continue;
+    }
+    if (isRestaurantOpen(restaurant, currentTime, skipOpenHoursCheck)) {
+      openRestaurants.push(restaurant);
+    } else {
+      closedByHoursRestaurants.push(restaurant);
+    }
+  }
 
-  if (openRestaurants.length === 0) {
+  const allCandidateIds = [
+    ...openRestaurants.map((r) => r.id),
+    ...closedByHoursRestaurants.map((r) => r.id),
+  ];
+
+  if (allCandidateIds.length === 0) {
     return searchRestaurantsOutputSchema.parse({
       total_restaurants: 0,
       total_dishes: 0,
@@ -196,11 +209,10 @@ export async function searchRestaurants(
     });
   }
 
-  const restaurantIds = openRestaurants.map((r) => r.id);
   const allDishes = await db
     .select()
     .from(dishes)
-    .where(inArray(dishes.restaurant_id, restaurantIds))
+    .where(inArray(dishes.restaurant_id, allCandidateIds))
     .orderBy(asc(dishes.id));
 
   const dishesByRestaurant = new Map();
@@ -211,13 +223,10 @@ export async function searchRestaurants(
   }
 
   const queryFilter = filters.query ? filters.query.toLowerCase() : null;
-  const matchedRestaurants = [];
-  let totalDishes = 0;
 
-  for (const restaurant of openRestaurants) {
+  function collectMatchingDishes(restaurant) {
     const distanceKm = haversineKm(ctx.destLat, ctx.destLng, restaurant.lat, restaurant.lng);
     const restaurantDishes = dishesByRestaurant.get(restaurant.id) ?? [];
-
     const matchingDishes = [];
     for (const dish of restaurantDishes) {
       if (!isDishSafe(dish, effectiveDiet, effectiveAllergens)) {
@@ -250,10 +259,15 @@ export async function searchRestaurants(
         eta_minutes: etaMinutes,
       });
     }
+    return matchingDishes;
+  }
 
-    if (matchingDishes.length === 0) {
-      continue;
-    }
+  const matchedRestaurants = [];
+  let totalDishes = 0;
+
+  for (const restaurant of openRestaurants) {
+    const matchingDishes = collectMatchingDishes(restaurant);
+    if (matchingDishes.length === 0) continue;
 
     matchingDishes.sort((a, b) => compareDishes(a, b, filters.sort));
     totalDishes += matchingDishes.length;
@@ -276,13 +290,35 @@ export async function searchRestaurants(
     });
   }
 
+  let closedMatchedRestaurantCount = 0;
+  let closedMatchedDishCount = 0;
+  const closedHoursWindows = [];
+
+  for (const restaurant of closedByHoursRestaurants) {
+    const matchingDishes = collectMatchingDishes(restaurant);
+    if (matchingDishes.length === 0) continue;
+    closedMatchedRestaurantCount += 1;
+    closedMatchedDishCount += matchingDishes.length;
+    closedHoursWindows.push(restaurant.open_hours);
+  }
+
   matchedRestaurants.sort((a, b) => compareRestaurants(a, b, filters.sort));
+
+  const closedMatches =
+    closedMatchedRestaurantCount > 0
+      ? {
+          restaurants: closedMatchedRestaurantCount,
+          dishes: closedMatchedDishCount,
+          next_open_at: getEarliestNextOpenIST(closedHoursWindows, currentTime),
+        }
+      : undefined;
 
   return searchRestaurantsOutputSchema.parse({
     total_restaurants: matchedRestaurants.length,
     total_dishes: totalDishes,
     restaurants: matchedRestaurants.slice(0, filters.limit).map(({ min_price: _minPrice, ...r }) => r),
     ...(namedRestaurantStatus ? { named_restaurant_status: namedRestaurantStatus } : {}),
+    ...(closedMatches ? { closed_matches: closedMatches } : {}),
   });
 }
 

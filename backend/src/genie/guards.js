@@ -195,6 +195,7 @@ export function compactToolResult(toolName, rawResult) {
       ...(clean.named_restaurant_status
         ? { named_restaurant_status: clean.named_restaurant_status }
         : {}),
+      ...(clean.closed_matches ? { closed_matches: clean.closed_matches } : {}),
       restaurants: clean.restaurants.slice(0, 5).map((r) => ({
         id: r.id,
         name: r.name,
@@ -254,6 +255,9 @@ export function summarizeToolResult(toolName, result) {
     case 'search_restaurants':
       if (result.named_restaurant_status && result.named_restaurant_status.match_type !== 'exact') {
         return `named match: ${result.named_restaurant_status.match_type} (${result.named_restaurant_status.matches?.length ?? 0} candidates)`;
+      }
+      if ((result.total_restaurants ?? 0) === 0 && result.closed_matches?.dishes > 0) {
+        return `0 open; ${result.closed_matches.dishes} dishes in ${result.closed_matches.restaurants} closed restaurants (next open ${result.closed_matches.next_open_at ?? 'unknown'})`;
       }
       return `${result.total_restaurants ?? 0} restaurants, ${result.total_dishes ?? 0} matching dishes`;
     case 'get_menu':

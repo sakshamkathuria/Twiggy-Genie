@@ -345,6 +345,7 @@ export async function runGenieTurn({
     });
 
     let lastPreviewPayload = null;
+    let closedByHoursMatch = null;
     const sessionNotes = [];
     if (conversation.priceCap !== null) {
       sessionNotes.push(`Active price cap: Rs ${conversation.priceCap} (hard limit).`);
@@ -400,6 +401,13 @@ export async function runGenieTurn({
 
         // Compact search limit and tighten stated diet/allergens on search_restaurants.
         if (name === 'search_restaurants') {
+          if (closedByHoursMatch) {
+            return {
+              isError: true,
+              code: 'RESTAURANTS_CLOSED_HOURS',
+              message: `Matching restaurants (${closedByHoursMatch.dishes} dishes across ${closedByHoursMatch.restaurants} restaurants) are currently closed by opening hours and open at ${closedByHoursMatch.next_open_at}. Do not search again; tell the user clearly.`,
+            };
+          }
           if (typeof callArgs.limit !== 'number' || callArgs.limit > 5) {
             callArgs.limit = 5;
           }
@@ -488,6 +496,13 @@ export async function runGenieTurn({
             conversation.pendingApproval = pendingNext;
             lastPreviewPayload = unwrapped;
             safeEmit('preview', unwrapped);
+          } else if (
+            name === 'search_restaurants' &&
+            (unwrapped.total_restaurants ?? 0) === 0 &&
+            unwrapped.closed_matches?.dishes > 0
+          ) {
+            closedByHoursMatch = unwrapped.closed_matches;
+            safeEmit('closed', unwrapped.closed_matches);
           }
         }
 
@@ -551,6 +566,19 @@ export async function runGenieTurn({
       replyText = 'Done.';
       safeEmit('text', { text: replyText });
       emittedTextCount += 1;
+    }
+
+    if (closedByHoursMatch) {
+      const openAt = closedByHoursMatch.next_open_at || 'opening hours';
+      const closedNote = `All ${closedByHoursMatch.restaurants} matching restaurants (${closedByHoursMatch.dishes} dishes) are currently closed by opening hours. They next open at ${openAt}.`;
+      if (!replyText.trim()) {
+        replyText = closedNote;
+        safeEmit('text', { text: closedNote });
+      } else if (!replyText.toLowerCase().includes(openAt.toLowerCase().replace(' ist', ''))) {
+        const suffix = `\n\n${closedNote}`;
+        replyText = `${replyText}${suffix}`;
+        safeEmit('text', { text: suffix });
+      }
     }
 
     if (addedConstraint && !/profile/i.test(replyText)) {

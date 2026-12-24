@@ -54,3 +54,30 @@ export function isRestaurantOpen(restaurant, now, skipOpenHoursCheck = false) {
   }
   return isWithinOpenHoursIST(restaurant.open_hours, now);
 }
+
+/**
+ * Returns the earliest upcoming opening time (in IST) among the supplied
+ * `open_hours` windows relative to `now`, e.g. "10:00 IST".
+ */
+export function getEarliestNextOpenIST(openHoursList, now) {
+  if (!Array.isArray(openHoursList) || openHoursList.length === 0) {
+    return null;
+  }
+  const current = getIstMinutesOfDay(now);
+  let bestDelta = Infinity;
+  let bestStartLabel = null;
+
+  for (const windowStr of openHoursList) {
+    const parts = String(windowStr).split('-');
+    if (parts.length !== 2) continue;
+    const startLabel = parts[0].trim();
+    const startMin = parseTimeToMinutes(startLabel);
+    let delta = startMin - current;
+    if (delta <= 0) delta += 24 * 60;
+    if (delta < bestDelta) {
+      bestDelta = delta;
+      bestStartLabel = `${startLabel} IST`;
+    }
+  }
+  return bestStartLabel;
+}
