@@ -248,10 +248,10 @@ export function compactToolResult(toolName, rawResult) {
 
   if (toolName === 'search_restaurants' && Array.isArray(clean.restaurants)) {
     return {
-      total_restaurants: clean.total_restaurants,
-      total_dishes: clean.total_dishes,
+      open_restaurants: clean.total_restaurants,
+      open_dishes: clean.total_dishes,
       ...(clean.named_restaurant_status
-        ? { named_restaurant_status: clean.named_restaurant_status }
+        ? { named: clean.named_restaurant_status }
         : {}),
       ...(clean.closed_matches ? { closed_matches: clean.closed_matches } : {}),
       restaurants: clean.restaurants.slice(0, 5).map((r) => ({
@@ -259,44 +259,41 @@ export function compactToolResult(toolName, rawResult) {
         name: r.name,
         cuisine: r.cuisine,
         rating: r.rating,
-        eta_minutes: r.eta_minutes,
-        matching_dish_count: r.matching_dish_count,
-        dishes: (r.dishes ?? []).slice(0, 5).map((d) => ({
+        eta: r.eta_minutes,
+        dishes: (r.dishes ?? []).slice(0, 3).map((d) => ({
           id: d.id,
           name: d.name,
           price: d.price,
-          veg_type: d.veg_type,
-          spice_level: d.spice_level,
-          allergens: d.allergens,
-          eta_minutes: d.eta_minutes,
+          veg: d.veg_type,
+          spice: d.spice_level,
+          eta: d.eta_minutes,
+          ...(Array.isArray(d.allergens) && d.allergens.length > 0 ? { allergens: d.allergens } : {}),
         })),
       })),
     };
   }
 
   if (toolName === 'get_menu' && Array.isArray(clean.dishes)) {
+    const allowed = clean.dishes.filter((d) => d.allowed);
+    const blocked = clean.dishes.filter((d) => !d.allowed);
     return {
       restaurant: {
         id: clean.restaurant?.id,
         name: clean.restaurant?.name,
-        city: clean.restaurant?.city,
-        cuisine: clean.restaurant?.cuisine,
-        is_open: clean.restaurant?.is_open,
-        open_hours: clean.restaurant?.open_hours,
+        open: clean.restaurant?.is_open,
+        hours: clean.restaurant?.open_hours,
       },
-      total_dishes: clean.total_dishes,
-      allowed_count: clean.allowed_count,
-      dishes: clean.dishes.map((d) => ({
+      allowed_count: allowed.length,
+      blocked_count: blocked.length,
+      dishes: allowed.slice(0, 10).map((d) => ({
         id: d.id,
         name: d.name,
         price: d.price,
-        veg_type: d.veg_type,
-        jain_friendly: d.jain_friendly,
-        spice_level: d.spice_level,
-        allergens: d.allergens,
-        eta_minutes: d.eta_minutes,
-        allowed: d.allowed,
-        blocked_reasons: d.blocked_reasons,
+        veg: d.veg_type,
+        spice: d.spice_level,
+        eta: d.eta_minutes,
+        ...(d.jain_friendly ? { jain: true } : {}),
+        ...(Array.isArray(d.allergens) && d.allergens.length > 0 ? { allergens: d.allergens } : {}),
       })),
     };
   }

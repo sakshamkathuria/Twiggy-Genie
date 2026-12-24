@@ -36,6 +36,47 @@ export function parseRetryDelayMs(err) {
  * - safe 429 handling (no retry on daily quota; at most 1 retry if delay < 20s)
  * - token usage accounting
  */
+const SHORT_TOOL_DESCRIPTIONS = {
+  search_restaurants: 'Search open city restaurants with safe matching dishes. Use restaurant_name for exact/partial lookup.',
+  get_menu: 'Get restaurant menu by id with allowed status and eta.',
+  view_cart: 'View current cart items and total.',
+  add_to_cart: 'Add dish_id (qty 1-50) to cart.',
+  update_cart_item: 'Set dish_id quantity (1-50) in cart.',
+  remove_from_cart: 'Remove dish_id from cart.',
+  preview_order: 'Validate cart and create preview summary for user confirmation.',
+  track_order: 'Get order status by order_id.',
+  cancel_order: 'Cancel order while PLACED or ACCEPTED.',
+};
+
+/**
+ * Strips verbose `response` JSON Schemas and trims descriptions on a cloned
+ * request before sending to Gemini. MCP tools/list keeps full schemas untouched.
+ */
+export function compactLlmRequestTools(llmRequest) {
+  const tools = llmRequest?.config?.tools;
+  if (!Array.isArray(tools)) return llmRequest;
+
+  const compactedTools = tools.map((tool) => {
+    if (!tool || !Array.isArray(tool.functionDeclarations)) return tool;
+    return {
+      ...tool,
+      functionDeclarations: tool.functionDeclarations.map((decl) => {
+        const { response: _r, responseJsonSchema: _rs, ...rest } = decl;
+        const shortDesc = SHORT_TOOL_DESCRIPTIONS[decl.name];
+        return shortDesc ? { ...rest, description: shortDesc } : rest;
+      }),
+    };
+  });
+
+  return {
+    ...llmRequest,
+    config: {
+      ...llmRequest.config,
+      tools: compactedTools,
+    },
+  };
+}
+
 export class GuardedLlm extends BaseLlm {
   constructor({
     inner,
@@ -74,6 +115,7 @@ export class GuardedLlm extends BaseLlm {
       );
     }
 
+    const requestToSend = compactLlmRequestTools(llmRequest);
     let retried = false;
     while (true) {
       if (this.quotaLimiter) {
@@ -81,12 +123,12 @@ export class GuardedLlm extends BaseLlm {
       }
       this.stats.llmCalls += 1;
       if (this.onRequest) {
-        this.onRequest(llmRequest);
+        this.onRequest(requestToSend);
       }
 
       let yieldedAny = false;
       try {
-        for await (const response of this.inner.generateContentAsync(llmRequest, stream, abortSignal)) {
+        for await (const response of this.inner.generateContentAsync(requestToSend, stream, abortSignal)) {
           yieldedAny = true;
           const usage = response?.usageMetadata;
           if (usage && !response?.partial) {
