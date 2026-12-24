@@ -57,8 +57,9 @@ export const addressSnapshotSchema = z
     area: z.string(),
     city: z.string(),
     pincode: z.string(),
-    lat: z.number().nullable(),
-    lng: z.number().nullable(),
+    // Explicit bounds match DB checks and make Zod v4 emit portable anyOf instead of type:["number","null"].
+    lat: z.number().min(-90).max(90).nullable(),
+    lng: z.number().min(-180).max(180).nullable(),
   })
   .strict();
 
@@ -73,6 +74,7 @@ export const orderOutputSchema = z
     address: addressSnapshotSchema,
     items: z.array(orderItemOutputSchema),
     placed_at: z.string(),
-    cancelled_at: z.string().nullable(),
+    // Non-empty ISO timestamp when cancelled; makes Zod v4 emit portable anyOf instead of type:["string","null"].
+    cancelled_at: z.string().min(1).nullable(),
   })
   .strict();

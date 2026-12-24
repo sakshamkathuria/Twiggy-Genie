@@ -3,6 +3,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { toGeminiSchema } from '@google/adk/tools/mcp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
@@ -512,6 +513,77 @@ describe('Phase 5: Stateless MCP Server at /mcp (real SDK client over HTTP)', ()
       await vegMcp.close();
       await nutMcp.close();
       await mumbaiMcp.close();
+    }
+  });
+
+  it('Schema portability: zero type-union, remote-ref, untyped, or boolean-schema issues and Gemini-compatible inputs', async () => {
+    const { token } = await getToken(baseUrl, { diet: 'veg', allergens: [], city: 'Bengaluru' });
+    const mcp = await connectMcp(baseUrl, token);
+
+    const constraining = new Set([
+      'type', 'enum', 'const', 'multipleOf', 'maximum', 'exclusiveMaximum',
+      'minimum', 'exclusiveMinimum', 'maxLength', 'minLength', 'pattern', 'format',
+      'contentMediaType', 'contentEncoding', 'contentSchema', 'maxItems', 'minItems',
+      'uniqueItems', 'maxContains', 'minContains', 'maxProperties', 'minProperties',
+      'required', 'dependentRequired', 'allOf', 'anyOf', 'oneOf', 'not', 'items',
+      'prefixItems', 'contains', 'additionalItems', 'unevaluatedItems', 'properties',
+      'patternProperties', 'additionalProperties', 'unevaluatedProperties',
+      'propertyNames', 'dependentSchemas', 'dependencies', '$ref', '$dynamicRef', '$recursiveRef',
+    ]);
+    const boolAllowed = new Set([
+      'additionalProperties', 'unevaluatedProperties', 'additionalItems', 'unevaluatedItems',
+    ]);
+    const subKw = [
+      'items', 'contains', 'not', 'propertyNames', 'if', 'then', 'else',
+      'additionalProperties', 'unevaluatedProperties', 'additionalItems',
+      'unevaluatedItems', 'contentSchema',
+    ];
+    const subArr = ['allOf', 'anyOf', 'oneOf', 'prefixItems'];
+    const subMap = ['properties', 'patternProperties', 'dependentSchemas', 'dependencies', '$defs', 'definitions'];
+
+    function checkNode(node, path, kw, findings) {
+      if (typeof node === 'boolean') {
+        if (!kw || !boolAllowed.has(kw)) findings.push(`boolean-schema at ${path}`);
+        return;
+      }
+      if (!node || typeof node !== 'object' || Array.isArray(node)) return;
+      if (Array.isArray(node.type)) {
+        findings.push(`type-union ${JSON.stringify(node.type)} at ${path}`);
+      }
+      if (typeof node.$ref === 'string' && !node.$ref.startsWith('#')) {
+        findings.push(`remote-ref ${node.$ref} at ${path}`);
+      }
+      if (!Object.keys(node).some((k) => constraining.has(k)) && kw !== 'not') {
+        findings.push(`untyped-schema at ${path}`);
+      }
+      for (const k of subMap) {
+        if (node[k] && typeof node[k] === 'object') {
+          for (const [n, sub] of Object.entries(node[k])) {
+            checkNode(sub, `${path}.${k}.${n}`, k, findings);
+          }
+        }
+      }
+      for (const k of subArr) {
+        if (Array.isArray(node[k])) {
+          node[k].forEach((sub, i) => checkNode(sub, `${path}.${k}[${i}]`, k, findings));
+        }
+      }
+      for (const k of subKw) {
+        if (k in node) checkNode(node[k], `${path}.${k}`, k, findings);
+      }
+    }
+
+    try {
+      const { tools } = await mcp.listTools();
+      const findings = [];
+      for (const tool of tools) {
+        checkNode(tool.inputSchema, `${tool.name}.inputSchema`, undefined, findings);
+        checkNode(tool.outputSchema, `${tool.name}.outputSchema`, undefined, findings);
+        expect(() => toGeminiSchema(tool.inputSchema), `toGeminiSchema(${tool.name})`).not.toThrow();
+      }
+      expect(findings).toEqual([]);
+    } finally {
+      await mcp.close();
     }
   });
 });
