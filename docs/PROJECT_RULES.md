@@ -14,3 +14,4 @@ Every phase must follow these rules without exception.
 10. Never invent dataset fields. Keep the Gemini model name in `GEMINI_MODEL`.
 11. No secrets in the repo, logs or test fixtures.
 12. Required MCP tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`. Extra: `update_cart_item`, `remove_from_cart`. Endpoint: `/mcp` with a bearer token per user.
+13. Phase 9 evaluation script MUST save each intent result to disk as it finishes, resume without repeating completed intents, route every model request through the shared Gemini quota limiter, stop cleanly at a configured request budget, and continue cleanly on another day.

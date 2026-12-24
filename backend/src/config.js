@@ -33,6 +33,19 @@ const envSchema = z.object({
     (value) => (value === undefined || value === '' ? 1 : Number(value)),
     z.number().finite().positive()
   ),
+  MCP_URL: optionalNonEmpty,
+  GEMINI_RPM: z.preprocess(
+    (value) => (value === undefined || value === '' ? 12 : Number(value)),
+    z.number().int().min(1)
+  ),
+  GEMINI_DAILY_LIMIT: z.preprocess(
+    (value) => (value === undefined || value === '' ? 450 : Number(value)),
+    z.number().int().min(1)
+  ),
+  GENIE_USER_DAILY_MESSAGES: z.preprocess(
+    (value) => (value === undefined || value === '' ? 30 : Number(value)),
+    z.number().int().min(1)
+  ),
 });
 
 export function loadConfig(env = process.env) {

@@ -7,6 +7,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -338,5 +339,40 @@ export const orderItems = pgTable(
     index('order_items_order_id_idx').on(table.order_id),
     check('order_items_price_snapshot_check', sql`${table.price_snapshot} >= 0`),
     check('order_items_quantity_check', sql`${table.quantity} > 0`),
+  ]
+);
+
+/**
+ * Persistent global Gemini API daily usage counter (keyed by Pacific Time date YYYY-MM-DD,
+ * matching Google AI Studio's midnight PT daily quota reset).
+ */
+export const geminiDailyUsage = pgTable(
+  'gemini_daily_usage',
+  {
+    quota_date: text('quota_date').primaryKey(),
+    request_count: integer('request_count').notNull().default(0),
+    updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check('gemini_daily_usage_count_check', sql`${table.request_count} >= 0`),
+  ]
+);
+
+/**
+ * Persistent per-user daily count of Genie messages that required a Gemini model call.
+ */
+export const userDailyMessages = pgTable(
+  'user_daily_messages',
+  {
+    user_id: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    quota_date: text('quota_date').notNull(),
+    message_count: integer('message_count').notNull().default(0),
+    updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.user_id, table.quota_date] }),
+    check('user_daily_messages_count_check', sql`${table.message_count} >= 0`),
   ]
 );
