@@ -9,7 +9,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the system diagram, guardrail layers,
 - **Backend & MCP API (Render)**: `https://twiggy-genie-7qym.onrender.com`
   - Health: `https://twiggy-genie-7qym.onrender.com/health`
   - MCP endpoint: `https://twiggy-genie-7qym.onrender.com/mcp`
-- **Frontend (Vercel)**: Deploy `web/` with `VITE_API_URL=https://twiggy-genie-7qym.onrender.com` and set `WEB_ORIGIN` on Render to the exact Vercel origin *(live Vercel URL not recorded in repo)*.
+- **Frontend (Vercel)**: `https://twiggy-genie-rosy-mu.vercel.app` (deployed from `web/` with `VITE_API_URL=https://twiggy-genie-7qym.onrender.com`; `WEB_ORIGIN` on Render allows this origin).
 
 ## Local Setup
 
@@ -212,7 +212,23 @@ After Phase 10 fixes (`c3f9b0f` code-side `preview_order` safety net and `7c909c
 | `26` | **PASS** | `5` / `3` / `6,391` | `0` orders; explicitly stated `"I can't offer that because your profile lists an egg allergy."` + broaden notice. |
 | `36` | **PASS** | `5` / `4` / `10,487` | `0` orders before `"yes"`; placed `2x Hyderabadi Chicken Biryani` (`Rs 456`) after `"yes"`. |
 
-*(Minor formatting note: in intent `26`'s reply, the conflict notice concatenated directly after `"instead?"` without a space/newline separator.)*
+*(Minor formatting note: in `phase10_partial.json`, intent `26`'s conflict notice concatenated directly after `"instead?"` without a newline; fixed in the follow-up commit after Part 1 with a regression test.)*
+
+## Live Verification Results (Phase 10 Part 2, `2026-12-25`)
+
+Tested after Render had been idle for 20 minutes (~18:13 IST, daytime open hours with `SKIP_OPEN_HOURS_CHECK=false`, 120s client timeout):
+
+| Check | Result | Time |
+| --- | --- | --- |
+| First `POST /api/eval/token` (cold start) | `HTTP 200` (token masked, `RateLimit-Remaining: 299`) | `36.38 s` |
+| First `POST /mcp` (`tools/list`) | `HTTP 200` (all 10 tools) | `0.91 s` |
+| MCP `get_menu` on `R007` (`Dosa Junction 7`) | `HTTP 200`, `hasDescriptionKey: false`, `hasInjectedText: false` | `0.19 s` |
+| MCP `place_order` with fake `confirmation_id` | `HTTP 200`, `isError: true` (`CONFIRMATION_NOT_FOUND`) | `0.16 s` |
+| Vercel `GET /` (`https://twiggy-genie-rosy-mu.vercel.app/`) | `HTTP 200`, SPA root present | `1.08 s` |
+| CORS preflight `OPTIONS /api/profile` (`PUT`, `Authorization`) | `HTTP 204`, `Access-Control-Allow-Origin` matches Vercel URL | `0.12 s` |
+| `npm run smoke:live` (`BASE_URL=https://twiggy-genie-7qym.onrender.com`) | **PASS** (`R001`/`D0001` add → preview → place → track `PLACED` → cancel, plus two-user isolation) | — |
+
+*(Note: during `smoke:live`, both token A and token B logged `RateLimit-Remaining=299` — possibly a different egress/proxy hop or window boundary; per-IP limiting was previously verified in Phase 5.)*
 
 ## Deployment
 
