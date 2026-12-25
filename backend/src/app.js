@@ -31,7 +31,7 @@ export function createApp(config, deps = {}) {
     })
   );
 
-  app.use(express.json());
+  app.use(express.json({ limit: '100kb' }));
 
   app.get('/health', (_req, res) => {
     res.status(200).json({ status: 'ok' });
@@ -152,6 +152,11 @@ export function createApp(config, deps = {}) {
         logServerError('http error', err);
       }
       res.status(err.statusCode).json(body);
+      return;
+    }
+
+    if (err?.type === 'entity.too.large' || err?.status === 413) {
+      res.status(413).json({ error: 'Request body too large', code: 'PAYLOAD_TOO_LARGE' });
       return;
     }
 
