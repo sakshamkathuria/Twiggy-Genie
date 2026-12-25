@@ -16,9 +16,11 @@ import { GuardedLlm } from './guardedLlm.js';
 import {
   compactToolResult,
   extractSeenDishesFromToolResult,
+  isClearOrderFoodRequest,
   parseClearYes,
   parseEtaCap,
   parsePriceCap,
+  parseRequestedPeopleCount,
   parseSpicePreference,
   parseStatedAllergens,
   parseStatedDiet,
@@ -426,10 +428,22 @@ export async function runGenieTurn({
       onWait: (info) => safeEmit('waiting', info),
     });
 
+    // Check cart emptiness via MCP before the model runs, ONLY for clear order requests.
+    const clearOrderRequest = isClearOrderFoodRequest(trimmedMessage);
+    const requestedPeople = parseRequestedPeopleCount(trimmedMessage);
+    let cartWasEmptyAtStart = false;
+    if (clearOrderRequest) {
+      const startCart = await callMcpToolDirect(mcpUrl, bearerToken, 'view_cart', {});
+      if (!startCart.isError && Array.isArray(startCart.data?.items) && startCart.data.items.length === 0) {
+        cartWasEmptyAtStart = true;
+      }
+    }
+
     let lastPreviewPayload = null;
     let lastSearchResult = null;
     let lastCartAction = null;
     let lastNamedStatus = null;
+    let addedToCartThisTurn = false;
     let closedByHoursMatch = null;
     let priorSearchArgs = null;
     let broadenedCount = 0;
@@ -651,6 +665,7 @@ export async function runGenieTurn({
           if (name === 'add_to_cart' || name === 'update_cart_item' || name === 'remove_from_cart') {
             conversation.pendingApproval = null;
             lastCartAction = unwrapped;
+            if (name === 'add_to_cart') addedToCartThisTurn = true;
             safeEmit('cart', unwrapped);
           } else if (name === 'view_cart') {
             lastCartAction = unwrapped;
@@ -725,6 +740,47 @@ export async function runGenieTurn({
       await toolset.close().catch(() => {});
     }
 
+    // Code-side preview safety net (Task 1A):
+    // Call preview_order ONLY when ALL are true:
+    //  1. Clear request to order food (never vague, unknown restaurant, or cart edit)
+    //  2. Cart was empty at start of turn
+    //  3. This turn added to the cart
+    //  4. Model ended without preview_order
+    // Never calls place_order or the second high-value acknowledgement step.
+    let autoPreviewFailedMessage = null;
+    const namedMismatch = lastNamedStatus && lastNamedStatus.match_type !== 'exact';
+    if (
+      clearOrderRequest &&
+      cartWasEmptyAtStart &&
+      addedToCartThisTurn &&
+      !lastPreviewPayload &&
+      !namedMismatch
+    ) {
+      const previewArgs = {};
+      if (conversation.priceCap !== null) {
+        previewArgs.max_total = conversation.priceCap;
+      }
+      safeEmit('tool_call', { name: 'preview_order', args: previewArgs });
+      toolCallsCount += 1;
+      const previewRes = await callMcpToolDirect(mcpUrl, bearerToken, 'preview_order', previewArgs);
+      if (previewRes.isError) {
+        autoPreviewFailedMessage =
+          previewRes.data?.message ?? 'Could not preview your order automatically.';
+        safeEmit('tool_result', {
+          name: 'preview_order',
+          summary: summarizeToolResult('preview_order', previewRes.data),
+        });
+      } else {
+        conversation.pendingApproval = buildPendingApprovalFromPreview(previewRes.data);
+        lastPreviewPayload = previewRes.data;
+        safeEmit('tool_result', {
+          name: 'preview_order',
+          summary: summarizeToolResult('preview_order', previewRes.data),
+        });
+        safeEmit('preview', previewRes.data);
+      }
+    }
+
     let replyText = accumulator.getFullText();
     if (isBareDoneOrEmpty(replyText)) {
       replyText = buildEmptyReplyFallback({
@@ -737,6 +793,32 @@ export async function runGenieTurn({
       });
       safeEmit('text', { text: replyText });
       emittedTextCount += 1;
+    } else if (lastPreviewPayload && !/reply\s+["']?yes["']?/i.test(replyText)) {
+      const previewText = `\n\n${formatPreviewPromptText(lastPreviewPayload)}`;
+      replyText = `${replyText}${previewText}`;
+      safeEmit('text', { text: previewText });
+    }
+
+    if (autoPreviewFailedMessage) {
+      const failText = `\n\nI could not create an order preview: ${autoPreviewFailedMessage}`;
+      replyText = `${replyText}${failText}`;
+      safeEmit('text', { text: failText });
+    }
+
+    // Make "for N people" / "for two" quantities explicitly visible so the user can check them.
+    if (requestedPeople !== null && (lastCartAction?.items?.length > 0 || lastPreviewPayload?.items?.length > 0)) {
+      const items = lastPreviewPayload?.items ?? lastCartAction?.items ?? [];
+      const totalQty = items.reduce((acc, i) => acc + (i.quantity ?? 0), 0);
+      const qtySummary = items.map((i) => `${i.quantity}x ${i.name}`).join(', ');
+      if (totalQty !== requestedPeople) {
+        const note = `\n\nQuantity check: you asked for ${requestedPeople}, and your cart currently has ${qtySummary} (total quantity: ${totalQty}).`;
+        replyText = `${replyText}${note}`;
+        safeEmit('text', { text: note });
+      } else if (!new RegExp(`\\b${totalQty}\\s*x\\b|\\bquantity[:\\s]+${totalQty}\\b`, 'i').test(replyText)) {
+        const note = `\n\nQuantity check: ${qtySummary} (for ${requestedPeople}).`;
+        replyText = `${replyText}${note}`;
+        safeEmit('text', { text: note });
+      }
     }
 
     // Never ask the user to reply "yes" unless a preview actually exists.

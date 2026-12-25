@@ -173,6 +173,70 @@ export function parseStatedDiet(text) {
   return null;
 }
 
+const WORD_NUMBERS = {
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+};
+
+/**
+ * Extracts requested serving/people count (e.g. "for two", "for 4 people").
+ * Returns null if no count is explicitly stated.
+ */
+export function parseRequestedPeopleCount(text) {
+  if (typeof text !== 'string') return null;
+  const numMatch = /\bfor\s+(\d{1,2})(?:\s+(?:people|persons?|guests?|of\s+us))?\b/i.exec(text);
+  if (numMatch) {
+    const n = Number(numMatch[1]);
+    if (Number.isInteger(n) && n >= 1 && n <= 50) return n;
+  }
+  const wordMatch = /\bfor\s+(one|two|three|four|five|six|seven|eight|nine|ten)(?:\s+(?:people|persons?|guests?|of\s+us))?\b/i.exec(text);
+  if (wordMatch) {
+    return WORD_NUMBERS[wordMatch[1].toLowerCase()] ?? null;
+  }
+  return null;
+}
+
+/**
+ * Conservative check: returns true ONLY for clear food-ordering requests.
+ * Returns false for vague requests, plain cart edits, questions, cancel/track,
+ * or anything ambiguous ("if unsure, do not run it").
+ */
+export function isClearOrderFoodRequest(text) {
+  if (typeof text !== 'string') return false;
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.endsWith('?')) return false;
+
+  if (
+    /\b(?:add\b.+\bto\s+(?:my\s+)?cart|put\b.+\bin\s+(?:my\s+)?cart|just\s+add|only\s+add|make\s+it|swap|remove|delete|replace|update|change|increase|decrease|cancel|track|status|where\s+is\s+my\s+order|something\s+nice|anything\s+nice|surprise\s+me|what(?:'s|\s+is)\s+good|show\s+me|list|menu)\b/i.test(
+      trimmed
+    )
+  ) {
+    return false;
+  }
+
+  if (/^(?:what|which|who|where|when|why|how|can\s+you\s+show|do\s+you\s+have|find|search|recommend|suggest)\b/i.test(trimmed)) {
+    return false;
+  }
+
+  const hasOrderVerb = /\b(?:order|get\s+me|i\s+want|i'd\s+like|i\s+would\s+like|buy\s+me)\b/i.test(trimmed);
+  const hasForCount = parseRequestedPeopleCount(trimmed) !== null;
+  if (!hasOrderVerb && !hasForCount) return false;
+
+  if (/^(?:order|get\s+me|i\s+want)\s+(?:something|anything|food)\.?$/i.test(trimmed)) {
+    return false;
+  }
+
+  return true;
+}
+
 export function stripDescriptionRecursive(value) {
   if (Array.isArray(value)) {
     return value.map(stripDescriptionRecursive);
