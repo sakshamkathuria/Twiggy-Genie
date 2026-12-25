@@ -903,9 +903,9 @@ export async function runGenieTurn({
           : /diet|cannot|can't|won't|veg|jain/i.test(replyText));
       if (!namesConflict) {
         const conflictMsg = formatConfirmedConflictMessage(confirmedConflict);
-        const prefix = `${conflictMsg}\n\n`;
-        replyText = `${prefix}${replyText}`;
-        safeEmit('text', { text: prefix });
+        const suffix = `\n\n${conflictMsg}`;
+        replyText = `${replyText}${suffix}`;
+        safeEmit('text', { text: suffix });
       }
     }
 

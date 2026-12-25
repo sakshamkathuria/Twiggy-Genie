@@ -162,6 +162,7 @@ describe('Phase 10 Task 1B: confirmed allergen/diet conflict notice', () => {
         .map((e) => e.data.text)
         .join('');
       expect(reply).toContain("your profile lists an egg allergy");
+      expect(reply).toContain("instead.\n\nI can't offer that because your profile lists an egg allergy.");
     });
 
     it('does NOT blame allergy on a city/price miss ("a dessert under 150" in Mumbai)', async () => {
