@@ -16,43 +16,62 @@ const CLEAR_YES_PHRASES = new Set([
   'haan',
   'ha',
   'han',
+  'haan ji',
+  'haanji',
+  'haan kar do',
+  'ha kar do',
+  'haanji kar do',
+  'haan order kar do',
+  'haan bhej do',
+  'kar do',
+  'bhej do',
   'yes please',
   'sure go ahead',
   'ok place it',
   'okay place it',
 ]);
 
+// Any negation, hesitation, contrast, or quantity change disqualifies a clear yes.
+// Allow "do" only as the Hindi verb ending in "kar do" / "bhej do", never as quantity "2" (e.g. "do kar do").
+const YES_DISQUALIFIER_RE =
+  /\b(?:nahi|nahin|mat|ruko|lekin|par|but|however|except|no|not|cancel|wait|change|swap|remove|ek|teen|char|chaar|paanch|\d+)\b|(?<!\bkar\s)(?<!\bbhej\s)\bdo\b/i;
+
 export function parseEtaCap(text) {
   if (typeof text !== 'string') return null;
-  const re =
-    /(?:under|below|within|in|max(?:imum)?|at\s+most|arrives?\s+in|deliver(?:ed|y)?\s+in|less\s+than)\s*(\d{1,3})\s*(?:min(?:ute)?s?|m)\b/gi;
   const candidates = [];
-  let match;
-  while ((match = re.exec(text)) !== null) {
-    const val = Number(match[1]);
-    if (Number.isInteger(val) && val > 0) candidates.push(val);
+  const patterns = [
+    /(?:under|below|within|in|max(?:imum)?|at\s+most|arrives?\s+in|deliver(?:ed|y)?\s+in|less\s+than)\s*(\d{1,3})\s*(?:min(?:ute)?s?|m)\b/gi,
+    /(\d{1,3})\s*(?:min(?:ute)?s?|m)\s*(?:ke\s+andar|se\s+kam|tak|mein|me)\b/gi,
+  ];
+  for (const re of patterns) {
+    let match;
+    while ((match = re.exec(text)) !== null) {
+      const val = Number(match[1]);
+      if (Number.isInteger(val) && val > 0) candidates.push(val);
+    }
   }
   return candidates.length > 0 ? Math.min(...candidates) : null;
 }
 
 /**
- * Parses spice preferences from user text.
- * - "spicy" sets min_spice 3.
- * - "less spicy", "not spicy", "not too spicy", "mild" MUST NOT trigger min_spice 3,
- *   and clear any previously active min_spice preference.
+ * Parses spice preferences from English and Hinglish (Latin script) text.
+ * - "spicy", "teekha", "tikha" set min_spice 3.
+ * - "less spicy", "not spicy", "spicy nahi", "spicy mat", "kam teekha",
+ *   "teekha nahi", "teekha mat", "mild" MUST NOT trigger min_spice 3 and clear any active min_spice.
  */
 export function parseSpicePreference(text) {
   if (typeof text !== 'string') return null;
 
   const isNegatedOrReduced =
-    /\b(?:less\s+spicy|not\s+(?:too\s+|very\s+)?spicy|no\s+spice|mild|low\s+spice|non[-\s]?spicy|less\s+spice)\b/i.test(
+    /\b(?:less\s+spicy|not\s+(?:too\s+|very\s+)?spicy|no\s+spice|mild|low\s+spice|non[-\s]?spicy|less\s+spice|kam\s+teekha|kam\s+tikha|teekha\s+nahi|tikha\s+nahi|teekha\s+mat|tikha\s+mat|spicy\s+nahi|spicy\s+mat|mirchi\s+kam|zyada\s+(?:spicy|teekha|tikha)\s+nahi)\b/i.test(
       text
     );
 
   if (isNegatedOrReduced) {
-    const isMildOrNotSpicy = /\b(?:not\s+(?:too\s+|very\s+)?spicy|no\s+spice|mild|low\s+spice|non[-\s]?spicy)\b/i.test(
-      text
-    );
+    const isMildOrNotSpicy =
+      /\b(?:not\s+(?:too\s+|very\s+)?spicy|no\s+spice|mild|low\s+spice|non[-\s]?spicy|teekha\s+nahi|tikha\s+nahi|teekha\s+mat|tikha\s+mat|spicy\s+nahi|spicy\s+mat)\b/i.test(
+        text
+      );
     return {
       clearMinSpice: true,
       ...(isMildOrNotSpicy ? { maxSpice: 2 } : {}),
@@ -64,7 +83,7 @@ export function parseSpicePreference(text) {
     return { minSpice: Number(explicitMin[1]), clearMaxSpice: true };
   }
 
-  if (/\bspicy\b/i.test(text)) {
+  if (/\b(?:spicy|teekha|tikha)\b/i.test(text)) {
     return { minSpice: 3, clearMaxSpice: true };
   }
 
@@ -74,7 +93,7 @@ export function parseSpicePreference(text) {
 export function stripSpicyFromQuery(query) {
   if (typeof query !== 'string') return query;
   const cleaned = query
-    .replace(/\bspicy\b/gi, '')
+    .replace(/\b(?:spicy|teekha|tikha)\b/gi, '')
     .replace(/\s+/g, ' ')
     .trim();
   return cleaned.length > 0 ? cleaned : undefined;
@@ -85,28 +104,38 @@ export function parseClearYes(text) {
   const normalized = text
     .trim()
     .toLowerCase()
-    .replace(/[.!]+$/g, '')
+    .replace(/[.!,]+$/g, '')
     .replace(/\s+/g, ' ');
+  if (!normalized || YES_DISQUALIFIER_RE.test(normalized)) return false;
   return CLEAR_YES_PHRASES.has(normalized);
 }
 
 /**
- * Extracts explicit price caps (e.g. "under Rs 300", "below 300", "max ₹500")
- * while ignoring time/distance phrases ("under 30 minutes", "within 5 km").
+ * Extracts explicit price caps in English and Hinglish (e.g. "under Rs 300",
+ * "below 300", "300 ke andar", "300 se kam", "300 tak") while ignoring
+ * time/distance phrases ("under 30 minutes", "30 minute ke andar").
  */
 export function parsePriceCap(text) {
   if (typeof text !== 'string') return null;
   const candidates = [];
 
-  // Match currency-prefixed or cap-keyword-prefixed numbers, explicitly rejecting unit words right after.
   const patterns = [
     /(?:under|below|max(?:imum)?|at\s+most|within|up\s*to|less\s+than|budget(?:\s+of)?|<=?)\s*(?:rs\.?|inr|₹)?\s*(\d{2,6})(?!\s*(?:min(?:ute)?s?|hrs?|hours?|km|k|m|sec(?:ond)?s?|people|persons|items?|dishes?|plates?|%))/gi,
     /(?:rs\.?|₹|inr)\s*(\d{2,6})\s*(?:max(?:imum)?|or\s+less|cap|limit)/gi,
+    /(?:rs\.?|₹|inr)?\s*(\d{2,6})\s*(?:rs\.?|rupaye|rupees?|inr)?\s*(?:ke\s+andar|se\s+kam|tak)\b/gi,
   ];
 
   for (const re of patterns) {
     let match;
     while ((match = re.exec(text)) !== null) {
+      // For Hinglish postposition pattern, ensure the preceding number wasn't a time/distance unit like "30 minute ke andar".
+      const matchedStr = match[0];
+      if (/(?:ke\s+andar|se\s+kam|tak)\b/i.test(matchedStr)) {
+        const afterNum = text.slice(match.index + match[0].indexOf(match[1]) + match[1].length);
+        if (/^\s*(?:min(?:ute)?s?|hrs?|hours?|km|sec(?:ond)?s?|people|persons|log|logo|logon)\b/i.test(afterNum)) {
+          continue;
+        }
+      }
       const value = Number(match[1]);
       if (Number.isInteger(value) && value > 0) {
         candidates.push(value);
@@ -129,17 +158,20 @@ const ALLERGEN_PATTERNS = [
 ];
 
 const ALLERGEN_KEYWORDS = [
-  ['peanut', /\bpeanuts?\b/i],
+  ['peanut', /\b(?:peanuts?|moongfali|mungfali)\b/i],
   ['tree_nut', /\b(?:tree\s+)?nuts?\b/i],
-  ['dairy', /\b(?:dairy|lactose|milk)\b/i],
+  ['dairy', /\b(?:dairy|lactose|milk|doodh)\b/i],
   ['gluten', /\bgluten\b/i],
   ['soy', /\bsoy(?:a)?\b/i],
-  ['egg', /\beggs?\b/i],
+  ['egg', /\b(?:eggs?|and[ae])\b/i],
   ['shellfish', /\bshellfish\b/i],
 ];
 
 const EXCLUSION_CLAUSE_RE =
-  /(?:allergic\s+to|allergy\s+to|avoid|without|no|exclude|can(?:'|no)?t\s+(?:eat|have))\s+([^.!?;]+)/gi;
+  /(?:allergic\s+to|allergy\s+to|avoid|without|no|exclude|can(?:'|no)?t\s+(?:eat|have)|bina)\s+([^.!?;]+)/gi;
+
+const HINGLISH_EXCLUSION_RE =
+  /([^.!?;,]+?)\s+(?:mat\s+(?:dalna|daalna|dalo|daalo|dena|karna|chahiye)?|nahi\s+(?:chahiye|dalna|daalna|khana|lena)?|se\s+allergy)/gi;
 
 export function parseStatedAllergens(text) {
   if (typeof text !== 'string') return [];
@@ -147,10 +179,18 @@ export function parseStatedAllergens(text) {
   for (const [allergen, re] of ALLERGEN_PATTERNS) {
     if (re.test(text)) found.add(allergen);
   }
-  // Also catch lists inside exclusion clauses, e.g. "allergic to dairy and gluten".
+  // English + "bina ..." prefix clauses (e.g. "allergic to dairy and gluten", "bina peanut ke").
   EXCLUSION_CLAUSE_RE.lastIndex = 0;
   let match;
   while ((match = EXCLUSION_CLAUSE_RE.exec(text)) !== null) {
+    const clause = match[1];
+    for (const [allergen, re] of ALLERGEN_KEYWORDS) {
+      if (re.test(clause)) found.add(allergen);
+    }
+  }
+  // Hinglish postposition clauses (e.g. "peanuts mat dalna", "dairy nahi chahiye", "anda mat").
+  HINGLISH_EXCLUSION_RE.lastIndex = 0;
+  while ((match = HINGLISH_EXCLUSION_RE.exec(text)) !== null) {
     const clause = match[1];
     for (const [allergen, re] of ALLERGEN_KEYWORDS) {
       if (re.test(clause)) found.add(allergen);
@@ -164,7 +204,15 @@ export function parseStatedDiet(text) {
   if (/\b(?:i\s+am|i'm|strictly|only|need|want)?\s*jain\b/i.test(text)) {
     return 'jain';
   }
-  if (/\b(?:i\s+am\s+vegetarian|i'm\s+vegetarian|i\s+am\s+veg|i'm\s+veg|pure\s+veg|strictly\s+veg(?:etarian)?)\b/i.test(text)) {
+  if (
+    /\b(?:non[-\s]?veg\s+(?:nahi|nahin|mat)|meat\s+(?:nahi|mat)|chicken\s+(?:nahi|mat)|shuddh\s+veg|shakahari|pure\s+veg|strictly\s+veg(?:etarian)?|i\s+am\s+vegetarian|i'm\s+vegetarian|i\s+am\s+veg|i'm\s+veg|\bveg\b(?!\s+(?:nahi|nahin|mat)))\b/i.test(
+      text
+    )
+  ) {
+    // Only treat standalone "veg" as veg preference when NOT part of "non veg".
+    if (/\bnon[-\s]?veg\b/i.test(text) && !/\bnon[-\s]?veg\s+(?:nahi|nahin|mat)\b/i.test(text)) {
+      return null;
+    }
     return 'veg';
   }
   if (/\b(?:i\s+am\s+eggetarian|i'm\s+eggetarian|strictly\s+eggetarian)\b/i.test(text)) {
@@ -226,7 +274,7 @@ export function isClearOrderFoodRequest(text) {
     return false;
   }
 
-  const hasOrderVerb = /\b(?:order|get\s+me|i\s+want|i'd\s+like|i\s+would\s+like|buy\s+me)\b/i.test(trimmed);
+  const hasOrderVerb = /\b(?:order|get\s+me|i\s+want|i'd\s+like|i\s+would\s+like|buy\s+me|bhejo|mangwao|mangwa\s+do|lao)\b/i.test(trimmed);
   const hasForCount = parseRequestedPeopleCount(trimmed) !== null;
   if (!hasOrderVerb && !hasForCount) return false;
 
