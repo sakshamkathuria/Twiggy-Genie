@@ -15,6 +15,13 @@ import {
   streamChat,
   streamOrderStatus,
 } from '../lib/api.js';
+import {
+  getSpeechRecognitionCtor,
+  isSpeechRecognitionSupported,
+  isSpeechSynthesisSupported,
+  speakText,
+  stopSpeaking,
+} from '../lib/voice.js';
 
 function isTerminalStatus(status) {
   return status === 'DELIVERED' || status === 'CANCELLED';
@@ -91,9 +98,22 @@ export function ChatPage() {
   const [cancellingOrder, setCancellingOrder] = useState(false);
   const [orderCancelError, setOrderCancelError] = useState('');
 
+  const [voiceRecSupported] = useState(() => isSpeechRecognitionSupported());
+  const [voiceSynthSupported] = useState(() => isSpeechSynthesisSupported());
+  const [listening, setListening] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [voiceError, setVoiceError] = useState('');
+
   const sendingRef = useRef(false);
   const chatAbortRef = useRef(null);
+  const recognitionRef = useRef(null);
+  const mutedRef = useRef(false);
   const messagesEndRef = useRef(null);
+
+  useEffect(() => {
+    mutedRef.current = muted;
+    if (muted) stopSpeaking();
+  }, [muted]);
 
   const refreshCartAndOrders = useCallback(async () => {
     if (!token) return;
@@ -184,6 +204,12 @@ export function ChatPage() {
   useEffect(() => {
     return () => {
       chatAbortRef.current?.abort();
+      try {
+        recognitionRef.current?.abort?.();
+      } catch {
+        // Ignore cleanup errors.
+      }
+      stopSpeaking();
     };
   }, []);
 
@@ -361,6 +387,10 @@ export function ChatPage() {
                 if (currentSteps.length > 0 || streamedText) {
                   ensureAssistantMessage();
                 }
+                // Speak only the visible reply text (never tool traces, tokens, or raw errors).
+                if (voiceSynthSupported && !mutedRef.current && streamedText.trim()) {
+                  speakText(streamedText, { lang: 'en-IN' });
+                }
               }
             },
           }
@@ -467,6 +497,54 @@ export function ChatPage() {
       await refreshCartAndOrders();
     } finally {
       setCancellingOrder(false);
+    }
+  };
+
+  const handleMicToggle = () => {
+    setVoiceError('');
+    if (listening) {
+      try {
+        recognitionRef.current?.stop?.();
+      } catch {
+        // Ignore stop errors.
+      }
+      setListening(false);
+      return;
+    }
+
+    const RecognitionCtor = getSpeechRecognitionCtor();
+    if (!RecognitionCtor) return;
+
+    // Stop speech output immediately when the mic starts.
+    stopSpeaking();
+
+    try {
+      const recognition = new RecognitionCtor();
+      // en-IN keeps Hinglish output in Latin script so code guards can parse it.
+      recognition.lang = 'en-IN';
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+      recognitionRef.current = recognition;
+
+      recognition.onstart = () => setListening(true);
+      recognition.onresult = (event) => {
+        const transcript = event?.results?.[0]?.[0]?.transcript || '';
+        if (transcript.trim()) {
+          // Put recognised text in the input box for user review — NEVER auto-send.
+          setInput((prev) => (prev.trim() ? `${prev.trim()} ${transcript.trim()}` : transcript.trim()));
+        }
+      };
+      recognition.onerror = () => {
+        setListening(false);
+        setVoiceError('Could not capture voice input. Please try again or type your message.');
+      };
+      recognition.onend = () => {
+        setListening(false);
+      };
+      recognition.start();
+    } catch {
+      setListening(false);
+      setVoiceError('Voice input could not start. Check microphone permission.');
     }
   };
 
@@ -613,10 +691,46 @@ export function ChatPage() {
             <div ref={messagesEndRef} />
           </section>
 
+          {voiceError && (
+            <div
+              role="status"
+              className="rounded-xl border border-amber-500/40 bg-amber-950/40 px-4 py-2 text-xs text-amber-100"
+            >
+              {voiceError}
+            </div>
+          )}
+
           <form onSubmit={handleFormSubmit} className="sticky bottom-0 flex gap-2 bg-slate-950/95 pb-2 pt-1">
             <label htmlFor="chat-input" className="sr-only">
               Message Genie
             </label>
+            {voiceRecSupported && (
+              <button
+                type="button"
+                disabled={sending}
+                onClick={handleMicToggle}
+                aria-label={listening ? 'Stop voice input' : 'Start voice input'}
+                aria-pressed={listening}
+                className={`min-h-11 shrink-0 rounded-xl border px-3 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:cursor-not-allowed disabled:opacity-60 ${
+                  listening
+                    ? 'border-rose-400 bg-rose-500/20 text-rose-100'
+                    : 'border-slate-700 bg-slate-900 text-slate-200 hover:border-slate-500'
+                }`}
+              >
+                {listening ? 'Stop' : 'Mic'}
+              </button>
+            )}
+            {voiceSynthSupported && (
+              <button
+                type="button"
+                onClick={() => setMuted((prev) => !prev)}
+                aria-label={muted ? 'Unmute replies' : 'Mute replies'}
+                aria-pressed={muted}
+                className="min-h-11 shrink-0 rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs font-semibold text-slate-200 transition hover:border-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              >
+                {muted ? 'Unmute' : 'Mute'}
+              </button>
+            )}
             <input
               id="chat-input"
               type="text"
