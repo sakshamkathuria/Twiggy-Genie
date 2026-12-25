@@ -22,7 +22,8 @@
     "db:verify": "npm run db:verify --workspace=backend",
     "test:concurrency": "npm run test:concurrency --workspace=backend",
     "smoke:live": "node backend/src/scripts/smokeLive.js",
-    "genie:models": "node backend/src/scripts/genieModels.js"
+    "genie:models": "node backend/src/scripts/genieModels.js",
+    "eval": "node backend/src/eval/runEval.js"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.3",
