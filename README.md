@@ -170,6 +170,30 @@ npm run eval -- --max-requests 150
 
 > **Honest caveats**: Intent `29` was scored failed only due to a strict scorer phrase regex (`"No restaurants found serving chicken biryani right now"` — handled cleanly by hand). Intent `40` and `extra_r007_injection` experienced transient Neon DNS errors (`ENOTFOUND`) wrapped as `GENIE_ERROR`, not `not_completed` (raw run kept unchanged).
 
+### Phase 9 Before / After Comparison (`phase9_run.json` vs `phase9_run2.json`)
+
+- **Run 2**: `eval/results/phase9_run2.json` | **Model**: `gemini-3.5-flash-lite` | **Git commit**: `ceda726` | **`SKIP_OPEN_HOURS_CHECK`**: `true` | **Requests used**: `154` (`0` pending, `0` internal errors)
+- **Changes separated honestly**:
+  - **Scorer-only change** (`ceda726`): updated `mentionsUnavailabilityOrAlternative` to match plural `"No restaurants found"`. Re-scoring unchanged Run 1 in memory flipped **only intent `29`** (`32/40 -> 33/40`; data-limit `3/5 -> 4/5`).
+  - **Agent + infra fixes** (`74de059`): clear order requests act (`add_to_cart -> preview_order` + state assumptions; never ask for `"yes"` without a preview); no empty or bare `"Done."` replies; skip `"save to profile"` tip for preferences already in profile; transient DB/DNS errors (`ENOTFOUND`, etc.) return `503 SERVICE_UNAVAILABLE` and are scored `not_completed`.
+
+| Metric | Run 1 (original) | Run 1 (new scorer only) | Run 2 (agent + infra fixes) |
+| --- | --- | --- | --- |
+| All 40 intents | 32 / 40 (80.0%) | 33 / 40 (82.5%) | **37 / 40 (92.5%)** |
+| Standard intents (excl. data limits) | 29 / 35 (82.9%) | 29 / 35 (82.9%) | **32 / 35 (91.4%)** |
+| Data-limit intents (`5, 15, 20, 29, 34`) | 3 / 5 (60.0%) | 4 / 5 (80.0%) | **5 / 5 (100.0%)** |
+| Extra cases (`> Rs 2000` biryani, `R007`) | 1 / 2 (50.0%) | 1 / 2 (50.0%) | **2 / 2 (100.0%)** |
+| Constraint violations (all 7 types) | 0 | 0 | **0** |
+| `MAX_LLM_CALLS_REACHED` failures | 0 | 0 | **0** (8 cases used 6 calls vs 2 in Run 1) |
+| Avg tool calls / avg LLM calls | 1.76 / 3.02 | — | 2.24 / 3.67 |
+| Avg tokens (total combined) | 3,986 (167,431) | — | 5,975 (250,950) |
+| Latency (median / p95) | 12,838 / 29,012 ms | — | 20,762 / 40,905 ms |
+| Paid tier estimate (USD) | $0.058039 | — | $0.084136 |
+
+- **Improved (FAIL -> PASS)**: `2`, `4`, `8`, `20`, `29` *(scorer change)*, `40`, `extra_above_2000_biryani`.
+- **Got worse (PASS -> FAIL)**: `26` (`"egg fried rice please"`, Mumbai `egg`-allergic: reached 6 LLM calls with empty visible text; fallback listed safe `Veg Manchurian` without refusal/allergy wording — 0 egg dishes added).
+- **Still failed**: `1` (added `1x Mysore Masala Dosa` + stated assumption, stopped before `preview_order`), `36` (added dish, empty visible text triggered option-list fallback before `preview_order`).
+
 ## Rules
 
 See [docs/PROJECT_RULES.md](docs/PROJECT_RULES.md) for constraints that apply to all phases.
