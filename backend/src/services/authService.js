@@ -30,27 +30,31 @@ function isUniqueViolation(err) {
   return err?.code === '23505' || err?.cause?.code === '23505';
 }
 
-export async function resolveUserByToken(db, rawToken, { now = () => new Date() } = {}) {
+export async function resolveUserByToken(db, rawToken, { now = () => new Date(), retry } = {}) {
   if (typeof rawToken !== 'string' || rawToken.trim() === '') {
     return null;
   }
   const tokenHash = hashToken(rawToken.trim());
   const currentTime = now();
 
-  const rows = await db
-    .select({
-      user_id: authTokens.user_id,
-      kind: authTokens.kind,
-      expires_at: authTokens.expires_at,
-    })
-    .from(authTokens)
-    .where(
-      and(
-        eq(authTokens.token_hash, tokenHash),
-        isNull(authTokens.revoked_at),
-        gt(authTokens.expires_at, currentTime)
-      )
-    );
+  const rows = await withDbRetry(
+    () =>
+      db
+        .select({
+          user_id: authTokens.user_id,
+          kind: authTokens.kind,
+          expires_at: authTokens.expires_at,
+        })
+        .from(authTokens)
+        .where(
+          and(
+            eq(authTokens.token_hash, tokenHash),
+            isNull(authTokens.revoked_at),
+            gt(authTokens.expires_at, currentTime)
+          )
+        ),
+    retry
+  );
 
   if (rows.length === 0) {
     return null;

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { runGenieTurn } from '../genie/genieService.js';
 import { HttpError } from '../lib/errors.js';
 import { createRequireAuth } from '../middleware/auth.js';
+import { getProfile } from '../services/profileService.js';
 
 const chatInputSchema = z.object({
   message: z.string().trim().min(1),
@@ -38,7 +39,8 @@ export function createChatRouter({
 
     const { message, conversation_id: conversationId, approval_id: approvalId } = parsed.data;
 
-    // Pre-check ownership and busy status before opening the SSE stream.
+    // Pre-check ownership, busy status, and profile before opening the SSE stream.
+    let userProfile = null;
     try {
       const { conversation } = conversationStore.getOrCreate(req.userId, conversationId);
       if (conversation.inFlight) {
@@ -64,6 +66,8 @@ export function createChatRouter({
         );
         return;
       }
+
+      userProfile = await getProfile(db, req.userId);
     } catch (err) {
       next(err);
       return;
@@ -85,6 +89,7 @@ export function createChatRouter({
     try {
       await runGenieTurn({
         userId: req.userId,
+        userProfile,
         bearerToken: req.authToken,
         message,
         conversationId,

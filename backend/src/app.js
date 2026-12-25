@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import { HttpError } from './lib/errors.js';
 import { logServerError } from './lib/logger.js';
+import { isTransientDbError } from './lib/retry.js';
 import { createAuthRouter } from './routes/authRoutes.js';
 import { createCartRouter } from './routes/cartRoutes.js';
 import { createCatalogRouter } from './routes/catalogRoutes.js';
@@ -156,6 +157,15 @@ export function createApp(config, deps = {}) {
 
     if (err?.type === 'entity.parse.failed' || (err instanceof SyntaxError && err.status === 400)) {
       res.status(400).json({ error: 'Invalid JSON body', code: 'INVALID_JSON' });
+      return;
+    }
+
+    if (isTransientDbError(err)) {
+      logServerError('transient database error', err);
+      res.status(503).json({
+        error: 'Database temporarily unavailable. Please try again.',
+        code: 'SERVICE_UNAVAILABLE',
+      });
       return;
     }
 

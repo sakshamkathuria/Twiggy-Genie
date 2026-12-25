@@ -2,6 +2,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { Router } from 'express';
 import { extractBearerToken } from '../middleware/auth.js';
 import { logServerError } from '../lib/logger.js';
+import { isTransientDbError } from '../lib/retry.js';
 import { createMcpServer } from '../mcp/mcpServer.js';
 import { resolveUserByToken } from '../services/authService.js';
 
@@ -44,7 +45,7 @@ export function createMcpRouter({
         return;
       }
 
-      const session = await resolveUserByToken(db, token, { now: clock });
+      const session = await resolveUserByToken(db, token, { now: clock, retry });
       if (!session) {
         res.set('WWW-Authenticate', 'Bearer');
         res.status(401).json({ error: 'Unauthorized', code: 'UNAUTHORIZED' });
@@ -102,6 +103,14 @@ export function createMcpRouter({
     } catch (err) {
       logServerError('mcp transport error', err);
       if (!res.headersSent) {
+        if (isTransientDbError(err) || err?.code === 'SERVICE_UNAVAILABLE') {
+          res.status(503).json({
+            jsonrpc: '2.0',
+            error: { code: -32000, message: 'SERVICE_UNAVAILABLE: Database temporarily unavailable.' },
+            id: null,
+          });
+          return;
+        }
         res.status(500).json({
           jsonrpc: '2.0',
           error: { code: -32603, message: 'Internal server error' },
