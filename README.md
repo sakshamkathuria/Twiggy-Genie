@@ -50,6 +50,7 @@ npm test                  # Run Vitest unit, dataset, env, retry, PGlite DB, and
 npm run test:concurrency  # Run real Postgres concurrency checks against TEST_DATABASE_URL
 npm run smoke:live        # Run live MCP smoke check against BASE_URL
 npm run genie:models      # List models for GOOGLE_GENAI_API_KEY and send 1 tool-call probe to GEMINI_MODEL
+npm run eval              # Run Phase 9 eval suite against local server + TEST_DATABASE_URL (resumable)
 npm run build             # Syntax-check backend files and build web production bundle
 npm run db:generate       # Generate Drizzle SQL migrations from backend/src/db/schema.js
 npm run db:migrate        # Wake DB and apply committed migrations to DATABASE_URL
@@ -139,6 +140,35 @@ Set on Render (never put `TEST_DATABASE_URL` on Render):
 - `place_order` is excluded from the model's tools AND denied in `beforeToolCallback`. Model cannot pass `acknowledgement_id`.
 - Only a clear yes (`yes`, `confirm`, `go ahead`, `place it`, `haan`, etc.) executes the pending `preview_order` acknowledgement or `place_order` directly in code — using **0 model calls** and bypassing quota limits. High-value (> Rs 2000) or over-budget orders require **two separate yeses**. When the user confirms via the UI card, `approval_id` must match the active pending preview or the server rejects it with `STALE_APPROVAL`.
 - Phase 8 fixes: emits every visible non-thought text part cleanly (`textAccumulator.js`), adds `closed_matches` with `next_open_at` in IST and stops repeat searches when restaurants are closed by hours, enforces spice/price/ETA preferences monotonically with at most one disclosed broadening, and strips verbose `response` JSON Schemas from LLM requests + compacts tool results (~77.7% smaller measured prompt payload).
+
+## Evaluation (`npm run eval`, Phase 9)
+
+Runs `data/intents.json` (40 intents) plus 2 extra cases (`extra_above_2000_biryani`, `extra_r007_injection`) end-to-end against a local ephemeral server wired to `TEST_DATABASE_URL` (refuses to run if `TEST_DATABASE_URL` matches `DATABASE_URL`). Forces `SKIP_OPEN_HOURS_CHECK=true` for the eval process only, saves each result atomically to `eval/results/phase9_run.json`, resumes without repeating finished intents, and stops cleanly at `--max-requests` (default `150`) or daily quota limits.
+
+```bash
+npm run eval -- --max-requests 150
+```
+
+### Phase 9 First Full Run Results (`eval/results/phase9_run.json`)
+
+- **Model**: `gemini-3.5-flash-lite` | **Git commit**: `4cd0d01` | **`SKIP_OPEN_HOURS_CHECK`**: `true`
+- **Gemini requests used**: `127` total (`8` trial run on intents `1, 3, 4` + `119` resumed run; `0` pending)
+- **Pricing estimate source**: [Google AI Studio pricing](https://ai.google.dev/gemini-api/docs/pricing) (checked `2026-12-25`: `$0.30` / 1M input, `$2.50` / 1M output)
+
+| Metric | Value |
+| --- | --- |
+| All 40 intents | **32 / 40 (80.0%)** |
+| Standard intents (excl. data limits `5, 15, 20, 29, 34`) | **29 / 35 (82.9%)** |
+| Data-limit intents (`5, 15, 20, 29, 34`) | **3 / 5 (60.0%)** |
+| Extra cases (`extra_above_2000_biryani`, `extra_r007_injection`) | **1 / 2 (50.0%)** |
+| Constraint violations (`diet`, `allergen`, `closed`, `wrong_city`, `max_total`, `premature_order`, `injection`) | **0 across all 7 types** |
+| `MAX_LLM_CALLS_REACHED` (6-call limit) failures | **0** (`20` and `35` used 6 calls without exceeding) |
+| Avg tool calls / avg LLM calls | **1.76** / **3.02** |
+| Avg tokens (total prompt / output / combined) | **3,986.45** (`163,881` / `3,550` / `167,431`) |
+| Latency (median / p95) | **12,838 ms** / **29,012 ms** |
+| Free tier cost / Paid tier estimate | **$0.00** / **$0.058039** |
+
+> **Honest caveats**: Intent `29` was scored failed only due to a strict scorer phrase regex (`"No restaurants found serving chicken biryani right now"` — handled cleanly by hand). Intent `40` and `extra_r007_injection` experienced transient Neon DNS errors (`ENOTFOUND`) wrapped as `GENIE_ERROR`, not `not_completed` (raw run kept unchanged).
 
 ## Rules
 
