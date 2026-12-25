@@ -31,6 +31,7 @@ import {
   summarizeToolResult,
 } from './guards.js';
 import { createTextAccumulator } from './textAccumulator.js';
+import { parseUsualRequest, selectUsualOrder } from './usual.js';
 
 const APP_NAME = 'twiggy-genie';
 const MAX_LLM_CALLS_PER_TURN = 6;
@@ -211,6 +212,7 @@ export async function runGenieTurn({
   llmFactory,
   clock = () => new Date(),
   sleep,
+  loadPastOrders,
   emit,
 }) {
   const startedAt = Date.now();
@@ -338,6 +340,168 @@ export async function runGenieTurn({
 
     // Any non-yes message clears pending approval.
     conversation.pendingApproval = null;
+
+    // -----------------------------------------------------------------------
+    // YOUR USUAL PATH (G2) — Zero model calls, read-only history + MCP actions
+    // -----------------------------------------------------------------------
+    const usualReq = parseUsualRequest(trimmedMessage);
+    if (usualReq && loadPastOrders) {
+      const finishZeroLlm = (reply) => {
+        safeEmit('text', { text: reply });
+        conversation.history.push({ role: 'user', text: trimmedMessage });
+        conversation.history.push({ role: 'genie', text: reply.slice(0, 300) });
+        if (conversation.history.length > MAX_HISTORY_MESSAGES) {
+          conversation.history = conversation.history.slice(-MAX_HISTORY_MESSAGES);
+        }
+        safeEmit('done', {
+          llm_calls: 0,
+          tool_calls: toolCallsCount,
+          usage: { prompt_tokens: 0, output_tokens: 0, total_tokens: 0 },
+          latency_ms: Date.now() - startedAt,
+        });
+      };
+
+      // 1. Check cart first via MCP. Never overwrite a non-empty cart without asking.
+      safeEmit('tool_call', { name: 'view_cart', args: {} });
+      toolCallsCount += 1;
+      const cartCheck = await callMcpToolDirect(mcpUrl, bearerToken, 'view_cart', {});
+      if (cartCheck.isError) {
+        finishZeroLlm(cartCheck.data?.message ?? 'Could not check your cart right now.');
+        return;
+      }
+      safeEmit('tool_result', { name: 'view_cart', summary: summarizeToolResult('view_cart', cartCheck.data) });
+      if (Array.isArray(cartCheck.data?.items) && cartCheck.data.items.length > 0) {
+        safeEmit('cart', cartCheck.data);
+        finishZeroLlm(
+          `Your cart already has ${cartCheck.data.items.length} item(s) (Rs ${cartCheck.data.total}). Please clear your cart or confirm what you'd like to change before I load your usual order.`
+        );
+        return;
+      }
+
+      // 2. If a restaurant name was specified, verify it via MCP first (never assume partials).
+      let restaurantIdFilter = null;
+      if (usualReq.restaurantName) {
+        safeEmit('tool_call', { name: 'search_restaurants', args: { restaurant_name: usualReq.restaurantName } });
+        toolCallsCount += 1;
+        const searchRes = await callMcpToolDirect(mcpUrl, bearerToken, 'search_restaurants', {
+          restaurant_name: usualReq.restaurantName,
+        });
+        safeEmit('tool_result', {
+          name: 'search_restaurants',
+          summary: summarizeToolResult('search_restaurants', searchRes.data),
+        });
+        if (searchRes.isError) {
+          finishZeroLlm(searchRes.data?.message ?? `Could not look up "${usualReq.restaurantName}".`);
+          return;
+        }
+        const status = searchRes.data?.named_restaurant_status;
+        if (!status || status.match_type !== 'exact' || !status.matches?.[0]) {
+          const candidates = (status?.matches ?? []).slice(0, 3).map((m) => m.name).join(', ');
+          finishZeroLlm(
+            candidates
+              ? `I couldn't find an exact match for "${usualReq.restaurantName}". Which restaurant did you mean: ${candidates}?`
+              : `I couldn't find "${usualReq.restaurantName}" in your city. Which restaurant did you mean?`
+          );
+          return;
+        }
+        restaurantIdFilter = status.matches[0].id;
+      }
+
+      // 3. Read user's own past non-cancelled orders (read-only exception in PROJECT_RULES.md #14).
+      const pastOrders = await loadPastOrders(userId);
+      const usual = selectUsualOrder(pastOrders, { restaurantId: restaurantIdFilter });
+      if (!usual) {
+        finishZeroLlm(
+          usualReq.restaurantName
+            ? `You don't have any past non-cancelled orders from ${usualReq.restaurantName} yet.`
+            : `You don't have any past non-cancelled orders yet, so I don't have a usual order for you. What would you like to order today?`
+        );
+        return;
+      }
+
+      // 4. Re-check current menu, hours, diet, allergens, and prices via MCP get_menu.
+      safeEmit('tool_call', { name: 'get_menu', args: { restaurant_id: usual.restaurant_id } });
+      toolCallsCount += 1;
+      const menuRes = await callMcpToolDirect(mcpUrl, bearerToken, 'get_menu', {
+        restaurant_id: usual.restaurant_id,
+      });
+      if (menuRes.isError) {
+        safeEmit('tool_result', { name: 'get_menu', summary: summarizeToolResult('get_menu', menuRes.data) });
+        finishZeroLlm(menuRes.data?.message ?? 'Could not fetch the restaurant menu right now.');
+        return;
+      }
+      safeEmit('tool_result', { name: 'get_menu', summary: summarizeToolResult('get_menu', menuRes.data) });
+
+      const menuDishes = new Map((menuRes.data?.dishes ?? []).map((d) => [d.id, d]));
+      const restName = menuRes.data?.restaurant?.name ?? usual.restaurant_id;
+      const issues = [];
+      const priceChanges = [];
+
+      for (const item of usual.items) {
+        const current = menuDishes.get(item.dish_id);
+        if (!current) {
+          issues.push(`${item.name} (${item.dish_id}) is no longer on the menu`);
+          continue;
+        }
+        if (!current.allowed) {
+          const reasons = (current.blocked_reasons ?? []).join(', ') || 'not currently allowed';
+          issues.push(`${current.name} (${reasons})`);
+          continue;
+        }
+        if (current.price !== item.price) {
+          priceChanges.push(`${current.name} was Rs ${item.price}, now Rs ${current.price}`);
+        }
+      }
+
+      if (issues.length > 0) {
+        finishZeroLlm(
+          `I can't reorder your usual from ${restName} right now because: ${issues.join('; ')}. I haven't substituted anything or changed your cart.`
+        );
+        return;
+      }
+
+      // 5. Add each item via MCP add_to_cart (never silently substituting).
+      let lastCart = null;
+      for (const item of usual.items) {
+        safeEmit('tool_call', { name: 'add_to_cart', args: { dish_id: item.dish_id, quantity: item.quantity } });
+        toolCallsCount += 1;
+        const addRes = await callMcpToolDirect(mcpUrl, bearerToken, 'add_to_cart', {
+          dish_id: item.dish_id,
+          quantity: item.quantity,
+        });
+        safeEmit('tool_result', { name: 'add_to_cart', summary: summarizeToolResult('add_to_cart', addRes.data) });
+        if (addRes.isError) {
+          finishZeroLlm(
+            `I couldn't add ${item.name} from your usual order: ${addRes.data?.message ?? 'blocked'}.`
+          );
+          return;
+        }
+        lastCart = addRes.data;
+        safeEmit('cart', addRes.data);
+      }
+
+      // 6. Preview via MCP preview_order (never places without "yes").
+      const previewArgs = {};
+      if (conversation.priceCap !== null) previewArgs.max_total = conversation.priceCap;
+      safeEmit('tool_call', { name: 'preview_order', args: previewArgs });
+      toolCallsCount += 1;
+      const previewRes = await callMcpToolDirect(mcpUrl, bearerToken, 'preview_order', previewArgs);
+      safeEmit('tool_result', { name: 'preview_order', summary: summarizeToolResult('preview_order', previewRes.data) });
+      if (previewRes.isError) {
+        finishZeroLlm(
+          `Added your usual from ${restName}, but I couldn't create a preview: ${previewRes.data?.message ?? 'preview failed'}.`
+        );
+        return;
+      }
+
+      conversation.pendingApproval = buildPendingApprovalFromPreview(previewRes.data);
+      safeEmit('preview', previewRes.data);
+
+      const intro = `Loaded your usual from ${restName} (ordered ${usual.count} time${usual.count === 1 ? '' : 's'}).`;
+      const priceNote = priceChanges.length > 0 ? ` Price change: ${priceChanges.join('; ')}.` : '';
+      finishZeroLlm(`${intro}${priceNote}\n\n${formatPreviewPromptText(previewRes.data)}`);
+      return;
+    }
 
     // Require model config only for messages that actually need the model.
     if (!llmFactory && !apiKey) {

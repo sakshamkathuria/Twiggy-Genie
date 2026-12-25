@@ -559,6 +559,16 @@ export function ChatPage() {
                 <p className="mt-2 text-sm text-slate-400">
                   Ask Genie for dishes in your city, diet, and budget. Every order requires your explicit confirmation.
                 </p>
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  <button
+                    type="button"
+                    disabled={sending}
+                    onClick={() => sendTurn('my usual')}
+                    className="min-h-10 rounded-full border border-amber-500/50 bg-amber-500/10 px-4 py-1.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    Your usual
+                  </button>
+                </div>
               </div>
             ) : (
               messages.map((msg) => (

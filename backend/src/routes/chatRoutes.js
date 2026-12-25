@@ -1,8 +1,10 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { runGenieTurn } from '../genie/genieService.js';
+import { parseUsualRequest } from '../genie/usual.js';
 import { HttpError } from '../lib/errors.js';
 import { createRequireAuth } from '../middleware/auth.js';
+import { listOrdersForUser } from '../services/orderService.js';
 import { getProfile } from '../services/profileService.js';
 
 const chatInputSchema = z.object({
@@ -55,7 +57,8 @@ export function createChatRouter({
         return;
       }
 
-      if (!conversation.pendingApproval && !approvalId && !llmFactory && !apiKey) {
+      const isUsualTurn = Boolean(parseUsualRequest(message));
+      if (!conversation.pendingApproval && !approvalId && !isUsualTurn && !llmFactory && !apiKey) {
         next(
           new HttpError(
             503,
@@ -102,6 +105,7 @@ export function createChatRouter({
         llmFactory,
         clock,
         sleep,
+        loadPastOrders: (uid) => listOrdersForUser(db, uid, { limit: 100, now: clock }),
         emit: (event, data) => writeSse(res, event, data),
       });
     } finally {

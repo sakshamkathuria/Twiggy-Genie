@@ -441,6 +441,32 @@ export async function placeOrder(
   );
 }
 
+export async function listOrdersForUser(
+  db,
+  userId,
+  { limit = 100, now = () => new Date(), simulatorSpeed = 1 } = {}
+) {
+  const safeLimit = Math.max(1, Math.min(200, Number(limit) || 100));
+  const orderRows = await db
+    .select()
+    .from(orders)
+    .where(eq(orders.user_id, userId))
+    .orderBy(desc(orders.placed_at))
+    .limit(safeLimit);
+
+  const currentTime = now();
+  const results = [];
+  for (const order of orderRows) {
+    const items = await db
+      .select()
+      .from(orderItems)
+      .where(eq(orderItems.order_id, order.id))
+      .orderBy(asc(orderItems.dish_id));
+    results.push(formatOrderOutput(order, items, currentTime, simulatorSpeed));
+  }
+  return results;
+}
+
 export async function listRecentOrders(
   db,
   userId,
