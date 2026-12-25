@@ -22,6 +22,7 @@ import {
   speakText,
   stopSpeaking,
 } from '../lib/voice.js';
+import { getTimeSuggestions } from '../lib/timeSuggestions.js';
 
 function isTerminalStatus(status) {
   return status === 'DELIVERED' || status === 'CANCELLED';
@@ -103,6 +104,7 @@ export function ChatPage() {
   const [listening, setListening] = useState(false);
   const [muted, setMuted] = useState(false);
   const [voiceError, setVoiceError] = useState('');
+  const [timeSuggestions] = useState(() => getTimeSuggestions());
 
   const sendingRef = useRef(false);
   const chatAbortRef = useRef(null);
@@ -646,6 +648,22 @@ export function ChatPage() {
                   >
                     Your usual
                   </button>
+                </div>
+                <p className="mt-4 text-xs text-slate-500">
+                  Suggestions for {timeSuggestions.period}
+                </p>
+                <div className="mt-2 flex flex-wrap justify-center gap-2">
+                  {timeSuggestions.chips.map((prompt) => (
+                    <button
+                      key={prompt}
+                      type="button"
+                      disabled={sending}
+                      onClick={() => sendTurn(prompt)}
+                      className="min-h-10 rounded-full border border-slate-700 bg-slate-900/90 px-3.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-amber-400/60 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {prompt}
+                    </button>
+                  ))}
                 </div>
               </div>
             ) : (
