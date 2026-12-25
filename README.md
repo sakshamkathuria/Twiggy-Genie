@@ -141,6 +141,22 @@ Response (`200 OK`):
 - `/chat` streams SSE over `POST /api/chat` using `fetch` (token stays in `Authorization` headers), shows collapsible tool traces, live cart controls (drawer on mobile), preview confirmation cards built strictly from `preview` events (two separate cards above Rs 2000 / over budget), live order status via `GET /api/orders/:id/stream` (0 model calls), and MCP cancellation via `POST /api/orders/:id/cancel-mcp` (0 model calls).
 - Restores cart and active order after reload; never uses `dangerouslySetInnerHTML`; never auto-resends chat messages.
 
+## Post-`v1-submit` Improvements (branch `improvements`)
+
+- **Your usual (G2)**: Tapping **Your usual** (or typing `"my usual"` / `"my usual from <restaurant>"`) reorders the user's most frequent non-cancelled past order (ties broken by latest). Uses **0 model calls** via the read-only history exception documented in [docs/PROJECT_RULES.md](docs/PROJECT_RULES.md) (#14), while keeping all search, cart, and preview calls on MCP. Re-checks current diet, allergens, hours, and prices via `get_menu`; shows price changes; asks before modifying a non-empty cart; asks on unknown/partial restaurants (e.g. `"Meghana's"`); never substitutes silently; never orders without `"yes"`.
+- **Hinglish code guards (Latin script only)**: Deterministic server guards parse Hinglish price caps (`"300 ke andar"`, `"300 se kam"`, `"300 tak"`, while treating `"30 minute ke andar"` as delivery ETA, not price), postposition allergies (`"peanuts mat dalna"`, `"moongfali mat"`, `"bina dairy ke"`, `"anda mat"`), diet negations (`"non veg nahi"` never loosens diet; no message removes profile allergens), spice negations (`"spicy nahi"`, `"kam teekha"` do not set `min_spice: 3`), and strict yes/no (`"haan kar do"` is yes; `"haan lekin do kar do"`, `"nahi"`, `"mat"`, `"ruko"`, `"lekin"`, `"par"`, and quantity changes are rejected). **Devanagari script is not supported.**
+- **Voice (`en-IN`, browser-native)**: Mic and Mute buttons use `SpeechRecognition` (`lang="en-IN"` so Hinglish is transcribed in Latin script for the code guards) and `speechSynthesis`. Buttons are hidden where unsupported. Transcripts are placed in the input box for review (**no auto-send**); speech stops immediately when the mic starts; only visible reply text is spoken (never tool traces, tokens, or raw errors). **Note**: the browser's built-in speech recognition service may process audio online.
+- **IST time suggestion chips**: Empty chat screen displays meal-time prompt chips computed in `Asia/Kolkata` (`Morning`, `Lunch`, `Evening snacks`, `Dinner`, `Late night`). No model call is made until a chip is tapped.
+
+### Post-`v1-submit` Live Check (`TEST_DATABASE_URL`, `SKIP_OPEN_HOURS_CHECK=true`, `12/30` Gemini requests)
+
+| Case | Result | LLM / Tools / Tokens | Notes |
+| --- | --- | --- | --- |
+| `"kuch spicy veg bhejo 300 ke andar, peanuts mat dalna"` | **Preview ready** (`Rs 286`) | `5` / `3` / `10,681` | Code guards forced `veg`, `peanut`, `min_spice: 3`, `max_price: 300`; added `1x Schezwan Fried Rice` (spice 5) and previewed with `max_total: 300`. |
+| `"kam teekha kuch 250 tak bhejo"` | **Preview ready** (`Rs 184`) | `6` / `3` / `11,993` | Did **not** set `min_spice: 3`; searched `max_spice: 1, max_price: 250`; added `1x Dal Makhani (Combo)` (spice 0) and previewed with `max_total: 250`. |
+| `"non veg nahi, kuch jain bhejo 350 se kam"` | **Options listed** (partial) | `1` / `1` / `1,201` | Code guards parsed `diet: "jain"`, `price: 350`, `allergens: []`. The model itself over-cautiously added all 7 allergens and stopped after 1 call with empty text, so the fallback listed 3 Jain options under Rs 350 instead of creating a preview. |
+| `"my usual"` (after 1 seeded order at `R001`) | **Preview ready** (`Rs 343`) | **`0`** / `4` / **`0`** | `view_cart → get_menu(R001) → add_to_cart(D0001 x1) → preview_order`; zero Gemini requests. |
+
 ## Scripts & Tests
 
 ```bash
@@ -239,7 +255,7 @@ Tested after Render had been idle for 20 minutes (~18:13 IST, daytime open hours
 
 1. **External MCP clients control their own confirmation loop**: While Genie blocks `place_order` and `acknowledgement_id` in code until a human replies `"yes"`, an **outside MCP client** with a valid bearer token has access to all 10 tools and can technically chain `preview_order` → `preview_order(acknowledgement_id)` → `place_order(confirmation_id)` without asking a human. Server-side checks (diet, allergen, city, closed, `max_total`, single-use `confirmation_id`, expiry, cart hash) still apply.
 2. **In-memory chat sessions**: Conversation history and pending approvals live in memory with expiry/size limits and reset on server restart (carts and orders remain safely in Postgres).
-3. **Render free-tier cold start**: First request after idle can take ~30–60 seconds; the web app pings `GET /health` on load and shows a waking banner after 3 seconds.
+3. **Render free-tier cold start**: The first real request after idle took **`36.38 s`** (`POST /api/eval/token` after 20 min idle). Call `GET /health` first to wake the server (the web app does this automatically on load and shows a waking banner after 3 seconds).
 4. **Partial client testing**: MCP Inspector `2.18.0` is verified (0 warnings). Cursor and Claude Desktop (`mcp-remote`) configs above are provided as examples and have **not** been tested live in those desktop apps.
 5. **Visual layout check**: Responsive layout checks at `360px` and desktop require manual browser confirmation when Chrome remote debugging is unavailable.
 6. **`npm audit`**: Reports **10 moderate severity** vulnerabilities in transitive dependencies (`drizzle-kit` dev-only esbuild-kit toolchain, plus `glob`/`minimatch`/`uuid` under `@google-cloud/vertexai`/`gtoken`, which is unused since Vertex AI is disabled). No high or critical issues; `--force` fixes were intentionally not applied.
