@@ -15,7 +15,9 @@ import { isTransientDbError } from '../lib/retry.js';
 import { GuardedLlm } from './guardedLlm.js';
 import {
   compactToolResult,
+  detectConfirmedConflictForMessage,
   extractSeenDishesFromToolResult,
+  formatConfirmedConflictMessage,
   isClearOrderFoodRequest,
   parseClearYes,
   parseEtaCap,
@@ -441,10 +443,12 @@ export async function runGenieTurn({
 
     let lastPreviewPayload = null;
     let lastSearchResult = null;
+    let firstSearchReturnedZero = false;
     let lastCartAction = null;
     let lastNamedStatus = null;
     let addedToCartThisTurn = false;
     let closedByHoursMatch = null;
+    let confirmedConflict = null;
     let priorSearchArgs = null;
     let broadenedCount = 0;
     const broadenNotices = [];
@@ -613,6 +617,11 @@ export async function runGenieTurn({
             if (conversation.extraAllergens.size > 0) {
               const conflicts = getDishAllergenConflicts(knownDish, [...conversation.extraAllergens]);
               if (conflicts.length > 0) {
+                confirmedConflict = {
+                  kind: 'allergen',
+                  value: conflicts[0],
+                  source: profileAllergens.has(conflicts[0].toLowerCase()) ? 'profile' : 'chat',
+                };
                 return {
                   isError: true,
                   code: 'STATED_ALLERGEN_VIOLATION',
@@ -624,6 +633,11 @@ export async function runGenieTurn({
               // If jain_friendly is unknown on a compact search result, allow server check only when not veg violation.
               if (conversation.extraDiet === 'jain' && knownDish.jain_friendly === undefined) {
                 if (knownDish.veg_type !== 'veg') {
+                  confirmedConflict = {
+                    kind: 'diet',
+                    value: conversation.extraDiet,
+                    source: profileDiet === 'jain' ? 'profile' : 'chat',
+                  };
                   return {
                     isError: true,
                     code: 'STATED_DIET_VIOLATION',
@@ -631,6 +645,11 @@ export async function runGenieTurn({
                   };
                 }
               } else if (!isDishAllowedByDiet(knownDish, conversation.extraDiet)) {
+                confirmedConflict = {
+                  kind: 'diet',
+                  value: conversation.extraDiet,
+                  source: profileDiet === conversation.extraDiet ? 'profile' : 'chat',
+                };
                 return {
                   isError: true,
                   code: 'STATED_DIET_VIOLATION',
@@ -676,6 +695,9 @@ export async function runGenieTurn({
             lastPreviewPayload = unwrapped;
             safeEmit('preview', unwrapped);
           } else if (name === 'search_restaurants') {
+            if (!lastSearchResult && (unwrapped.total_restaurants ?? 0) === 0) {
+              firstSearchReturnedZero = true;
+            }
             lastSearchResult = unwrapped;
             if (unwrapped.named_restaurant_status) {
               lastNamedStatus = unwrapped.named_restaurant_status;
@@ -686,6 +708,22 @@ export async function runGenieTurn({
             ) {
               closedByHoursMatch = unwrapped.closed_matches;
               safeEmit('closed', unwrapped.closed_matches);
+            }
+          }
+        } else if (
+          name === 'add_to_cart' &&
+          (unwrapped?.code === 'ALLERGEN_CONFLICT' ||
+            unwrapped?.code === 'ALLERGEN_VIOLATION' ||
+            unwrapped?.code === 'DIET_VIOLATION')
+        ) {
+          if (unwrapped.code === 'DIET_VIOLATION' && profileDiet) {
+            confirmedConflict = { kind: 'diet', value: profileDiet, source: 'profile' };
+          } else if (userProfile?.allergens?.length > 0) {
+            const matched = userProfile.allergens.find((a) =>
+              new RegExp(a.replace('_', '[_\\s]'), 'i').test(String(unwrapped.message ?? ''))
+            );
+            if (matched) {
+              confirmedConflict = { kind: 'allergen', value: matched, source: 'profile' };
             }
           }
         }
@@ -838,6 +876,36 @@ export async function runGenieTurn({
         const suffix = `\n\n${closedNote}`;
         replyText = `${replyText}${suffix}`;
         safeEmit('text', { text: suffix });
+      }
+    }
+
+    // Task 1B: name a code-confirmed allergen or diet conflict explicitly when request couldn't be met.
+    // Never guess when the cause is open hours, price, or city.
+    if (
+      !confirmedConflict &&
+      !closedByHoursMatch &&
+      !addedToCartThisTurn &&
+      (firstSearchReturnedZero || (lastSearchResult && (lastSearchResult.total_restaurants ?? 0) === 0))
+    ) {
+      confirmedConflict = detectConfirmedConflictForMessage(
+        trimmedMessage,
+        userProfile,
+        conversation.extraAllergens,
+        conversation.extraDiet
+      );
+    }
+    if (confirmedConflict && !addedToCartThisTurn && !closedByHoursMatch) {
+      const conflictValRe = new RegExp(confirmedConflict.value.replace(/_/g, '[_\\s]'), 'i');
+      const namesConflict =
+        conflictValRe.test(replyText) &&
+        (confirmedConflict.kind === 'allergen'
+          ? /allerg|avoid|cannot|can't|won't|exclude/i.test(replyText)
+          : /diet|cannot|can't|won't|veg|jain/i.test(replyText));
+      if (!namesConflict) {
+        const conflictMsg = formatConfirmedConflictMessage(confirmedConflict);
+        const prefix = `${conflictMsg}\n\n`;
+        replyText = `${prefix}${replyText}`;
+        safeEmit('text', { text: prefix });
       }
     }
 

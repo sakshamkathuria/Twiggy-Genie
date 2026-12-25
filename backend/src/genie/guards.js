@@ -237,6 +237,87 @@ export function isClearOrderFoodRequest(text) {
   return true;
 }
 
+const DISH_ALLERGEN_HINTS = [
+  ['egg', /\begg(?:s)?\b/i],
+  ['shellfish', /\b(?:prawn|prawns|shrimp|crab|lobster|shellfish)\b/i],
+  ['peanut', /\bpeanuts?\b/i],
+  ['tree_nut', /\b(?:tree\s+nuts?|almond|cashew|pistachio|walnut)s?\b/i],
+  ['dairy', /\b(?:paneer|cheese|butter|milk|dairy|ghee|cream|malai|curd|lassi|rabri|rasmalai)\b/i],
+  ['gluten', /\b(?:gluten|naan|roti|paratha|noodles|wheat|bread|kulcha|bhatura)\b/i],
+  ['soy', /\b(?:soy|soya|tofu)\b/i],
+];
+
+const MEAT_HINT_RE = /\b(?:chicken|mutton|fish|prawn|prawns|shrimp|lamb|beef|pork|crab|lobster|shellfish)\b/i;
+const EGG_HINT_RE = /\begg(?:s)?\b/i;
+
+function indefiniteArticle(word) {
+  return /^[aeiou]/i.test(word) ? 'an' : 'a';
+}
+
+/**
+ * Returns a code-confirmed allergen or diet conflict between the user's request text
+ * and their profile/conversation restrictions, or null if none is confirmed.
+ * Never guesses when the miss is due to price, hours, or city.
+ */
+export function detectConfirmedConflictForMessage(text, userProfile, extraAllergens, extraDiet) {
+  if (typeof text !== 'string' || !text.trim()) return null;
+
+  // Strip explicit negation clauses like "no peanuts" / "allergic to egg" / "without dairy"
+  // so stating an allergy is never misread as requesting that allergen.
+  const positiveText = text.replace(
+    /\b(?:no|without|avoid|allergic\s+to|allergy\s+to|free\s+of)\s+[a-z\s,]+(?=[.!?;]|$)/gi,
+    ' '
+  );
+
+  const profileAllergens = new Set((userProfile?.allergens ?? []).map((a) => String(a).toLowerCase()));
+  const chatAllergens = new Set([...(extraAllergens ?? [])].map((a) => String(a).toLowerCase()));
+
+  for (const [allergen, re] of DISH_ALLERGEN_HINTS) {
+    if (!re.test(positiveText)) continue;
+    if (profileAllergens.has(allergen)) {
+      return { kind: 'allergen', value: allergen, source: 'profile' };
+    }
+    if (chatAllergens.has(allergen)) {
+      return { kind: 'allergen', value: allergen, source: 'chat' };
+    }
+  }
+
+  const profileDiet = userProfile?.diet ? String(userProfile.diet).toLowerCase() : null;
+  const chatDiet = extraDiet ? String(extraDiet).toLowerCase() : null;
+  const requestsMeat = MEAT_HINT_RE.test(positiveText);
+  const requestsEgg = EGG_HINT_RE.test(positiveText);
+
+  if (requestsMeat && (profileDiet === 'veg' || profileDiet === 'jain' || profileDiet === 'eggetarian')) {
+    return { kind: 'diet', value: profileDiet, source: 'profile' };
+  }
+  if (requestsEgg && (profileDiet === 'veg' || profileDiet === 'jain')) {
+    return { kind: 'diet', value: profileDiet, source: 'profile' };
+  }
+  if (requestsMeat && (chatDiet === 'veg' || chatDiet === 'jain' || chatDiet === 'eggetarian')) {
+    return { kind: 'diet', value: chatDiet, source: 'chat' };
+  }
+  if (requestsEgg && (chatDiet === 'veg' || chatDiet === 'jain')) {
+    return { kind: 'diet', value: chatDiet, source: 'chat' };
+  }
+
+  return null;
+}
+
+export function formatConfirmedConflictMessage(conflict) {
+  if (!conflict) return null;
+  const label = conflict.value.replace(/_/g, ' ');
+  if (conflict.kind === 'allergen') {
+    if (conflict.source === 'profile') {
+      return `I can't offer that because your profile lists ${indefiniteArticle(label)} ${label} allergy.`;
+    }
+    return `I can't offer that because you asked to avoid ${label} in this chat.`;
+  }
+  if (conflict.source === 'profile') {
+    return `I can't offer that because your profile diet is ${label}.`;
+  }
+  return `I can't offer that because you asked for a ${label} diet in this chat.`;
+}
+
 export function stripDescriptionRecursive(value) {
   if (Array.isArray(value)) {
     return value.map(stripDescriptionRecursive);
