@@ -206,7 +206,9 @@ describe('Fix 3: spice, price, ETA preferences and broaden notices', () => {
     // Second broaden was blocked, so only 2 search tool_calls ran.
     expect(calls2).toHaveLength(2);
     const reply2 = t2.filter((e) => e.event === 'text').map((e) => e.data.text).join('');
-    expect(reply2).toMatch(/broadened search/i);
+    // Internal "Broadened search" wording must NOT be shown to users; friendly notice still mentions paneer.
+    expect(reply2).not.toMatch(/broadened search/i);
+    expect(reply2).toMatch(/widened your search/i);
     expect(reply2).toMatch(/paneer/i);
   });
 });

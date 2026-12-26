@@ -119,6 +119,12 @@ export function parsePriceCap(text) {
   if (typeof text !== 'string') return null;
   const candidates = [];
 
+  // Strip explicit minimum-price clauses ("minimum 400", "minimum price 400", "400 se upar", "400 se zyada")
+  // so a minimum price can NEVER be misread as a maximum.
+  const withoutMin = text
+    .replace(/\b(?:minimum(?:\s+price)?|min(?:\s+price)?|at\s+least)\s*(?:rs\.?|inr|₹)?\s*\d{1,6}\b/gi, ' ')
+    .replace(/\b(?:rs\.?|inr|₹)?\s*\d{1,6}\s*(?:rs\.?|rupaye|rupees?|inr)?\s*(?:se\s+upar|se\s+zyada|se\s+jyada|or\s+more)\b/gi, ' ');
+
   const patterns = [
     /(?:under|below|max(?:imum)?|at\s+most|within|up\s*to|less\s+than|budget(?:\s+of)?|<=?)\s*(?:rs\.?|inr|₹)?\s*(\d{2,6})(?!\s*(?:min(?:ute)?s?|hrs?|hours?|km|k|m|sec(?:ond)?s?|people|persons|items?|dishes?|plates?|%))/gi,
     /(?:rs\.?|₹|inr)\s*(\d{2,6})\s*(?:max(?:imum)?|or\s+less|cap|limit)/gi,
@@ -127,11 +133,10 @@ export function parsePriceCap(text) {
 
   for (const re of patterns) {
     let match;
-    while ((match = re.exec(text)) !== null) {
-      // For Hinglish postposition pattern, ensure the preceding number wasn't a time/distance unit like "30 minute ke andar".
+    while ((match = re.exec(withoutMin)) !== null) {
       const matchedStr = match[0];
       if (/(?:ke\s+andar|se\s+kam|tak)\b/i.test(matchedStr)) {
-        const afterNum = text.slice(match.index + match[0].indexOf(match[1]) + match[1].length);
+        const afterNum = withoutMin.slice(match.index + match[0].indexOf(match[1]) + match[1].length);
         if (/^\s*(?:min(?:ute)?s?|hrs?|hours?|km|sec(?:ond)?s?|people|persons|log|logo|logon)\b/i.test(afterNum)) {
           continue;
         }
@@ -145,6 +150,84 @@ export function parsePriceCap(text) {
 
   if (candidates.length === 0) return null;
   return Math.min(...candidates);
+}
+
+/**
+ * Extracts explicit minimum price thresholds (English + Hinglish), e.g.:
+ * "minimum 400", "minimum price 400", "min 400", "at least Rs 400", "400 se upar", "400 se zyada".
+ */
+export function parseMinPrice(text) {
+  if (typeof text !== 'string') return null;
+  const candidates = [];
+  const patterns = [
+    /\b(?:minimum(?:\s+price)?|min(?:\s+price)?|at\s+least|above|over|>=?)\s*(?:rs\.?|inr|₹)?\s*(\d{2,6})(?!\s*(?:min(?:ute)?s?|hrs?|hours?|km|k|m|sec(?:ond)?s?|people|persons|items?|dishes?|plates?|%))/gi,
+    /(?:rs\.?|inr|₹)?\s*(\d{2,6})\s*(?:rs\.?|rupaye|rupees?|inr)?\s*(?:se\s+upar|se\s+zyada|se\s+jyada|or\s+more|\+)\b/gi,
+  ];
+  for (const re of patterns) {
+    let match;
+    while ((match = re.exec(text)) !== null) {
+      const value = Number(match[1]);
+      if (Number.isInteger(value) && value > 0) {
+        candidates.push(value);
+      }
+    }
+  }
+  if (candidates.length === 0) return null;
+  return Math.max(...candidates);
+}
+
+export function isMostExpensiveQuery(text) {
+  if (typeof text !== 'string') return false;
+  return /\b(?:most\s+expensive|highest\s+price|maximum\s+price|max\s+price|sabse\s+mehen?ga|sabse\s+mehnga|mehen?gi?\s+dish|mehen?ga\s+dish|priciest|costliest)\b/i.test(
+    text
+  );
+}
+
+/**
+ * True ONLY for follow-up edits/refinements of the current request (e.g. "swap the paneer",
+ * "less spicy", "make it two", "10 more suggestions", "aur options").
+ * A new standalone question/request returns false so temporary search filters reset.
+ */
+export function isFollowUpEdit(text) {
+  if (typeof text !== 'string') return false;
+  const t = text.trim();
+  if (!t) return false;
+  return /\b(?:swap|replace|remove|delete|make\s+it|change\s+it|update|less\s+spicy|not\s+too\s+spicy|kam\s+teekha|kam\s+tikha|milder|cheaper|sasta|faster|jaldi|more\s+options|more\s+suggestions|aur\s+(?:options|dikhao|batao|chahiye)|same\s+restaurant|same\s+one|instead|is\s+ko|isko|usse|usko|teeno|dono|sab\s+add)\b/i.test(
+    t
+  );
+}
+
+export function detectUserLanguage(text) {
+  if (typeof text !== 'string') return 'en';
+  if (
+    /\b(?:kuch|bhejo|mangwao|lao|kar\s+do|chahiye|nahi|nahin|mat|ruko|lekin|par|haan|teekha|tikha|meetha|meethe|mehenga|mehnga|sabse|jiska|wala|wali|abhi|baje|ke\s+andar|se\s+kam|se\s+upar|se\s+zyada|tak|ajaye|aa\s+jaye|teeno|dono|aur|dikhao|batao|mera)\b/i.test(
+      text
+    )
+  ) {
+    return 'hinglish';
+  }
+  return 'en';
+}
+
+export function describeActiveFilters(args) {
+  const parts = [];
+  if (!args || typeof args !== 'object') return parts;
+  if (args.query) parts.push(`dish "${args.query}"`);
+  if (args.cuisine) parts.push(`cuisine "${args.cuisine}"`);
+  if (typeof args.max_eta === 'number') parts.push(`delivery within ${args.max_eta} min`);
+  if (typeof args.min_price === 'number') parts.push(`minimum price Rs ${args.min_price}`);
+  if (typeof args.max_price === 'number') parts.push(`maximum price Rs ${args.max_price}`);
+  if (typeof args.min_spice === 'number') parts.push(`min spice ${args.min_spice}`);
+  if (typeof args.max_spice === 'number') parts.push(`max spice ${args.max_spice}`);
+  if (typeof args.min_rating === 'number') parts.push(`rating >= ${args.min_rating}`);
+  return parts;
+}
+
+export function claimsRestaurantsClosed(text) {
+  if (typeof text !== 'string') return false;
+  return /\b(?:all\s+(?:the\s+)?restaurants?\s+(?:are|appear|seem|look)?\s*closed|restaurants?\s+(?:are\s+)?(?:currently\s+)?closed|everything\s+is\s+closed|nothing\s+is\s+open|no\s+restaurants?\s+(?:are\s+)?open|saare\s+restaurants?\s+band|sab\s+band)\b/i.test(
+    text
+  );
 }
 
 const ALLERGEN_PATTERNS = [

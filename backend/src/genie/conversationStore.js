@@ -36,6 +36,7 @@ export function createConversationStore({
       wasReset,
       pendingApproval: null,
       priceCap: null,
+      minPrice: null,
       maxEta: null,
       minSpice: null,
       maxSpice: null,
