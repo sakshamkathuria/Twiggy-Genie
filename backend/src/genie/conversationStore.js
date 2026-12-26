@@ -43,6 +43,7 @@ export function createConversationStore({
       minRating: null,
       extraAllergens: new Set(),
       extraDiet: null,
+      lastLanguage: 'en',
       seenDishIds: new Set(),
       seenDishes: new Map(),
       history: [],

@@ -197,16 +197,25 @@ export function isFollowUpEdit(text) {
   );
 }
 
-export function detectUserLanguage(text) {
-  if (typeof text !== 'string') return 'en';
-  if (
-    /\b(?:kuch|bhejo|mangwao|lao|kar\s+do|chahiye|nahi|nahin|mat|ruko|lekin|par|haan|teekha|tikha|meetha|meethe|mehenga|mehnga|sabse|jiska|wala|wali|abhi|baje|ke\s+andar|se\s+kam|se\s+upar|se\s+zyada|tak|ajaye|aa\s+jaye|teeno|dono|aur|dikhao|batao|mera)\b/i.test(
-      text
-    )
-  ) {
-    return 'hinglish';
+const SHORT_NEUTRAL_REPLY_RE =
+  /^(?:yes|y|yeah|yep|yup|no|n|nope|ok|okay|k|sure|confirm|confirmed|cancel|proceed|thanks|thank\s+you|\d{1,2})[.!?\s]*$/i;
+
+// Unambiguous Hinglish markers only — English words like "me", "do", "to", "the", "in" are NEVER included.
+const HINGLISH_MARKER_RE =
+  /\b(?:mujhe|kuch|bhejo|mangwao|lao|kar\s+do|chahiye|nahi|nahin|mat|ruko|lekin|haan|haanji|teekha|tikha|meetha|meethe|mehenga|mehnga|sabse|jiska|wala|wali|abhi|baje|ke\s+andar|se\s+kam|se\s+upar|se\s+zyada|se\s+jyada|tak|ajaye|aa\s+jaye|teeno|dono|aur|dikhao|batao|mera|meri|mere|bina|moongfali|mungfali|doodh|anda|ande|kaunsa|kaunsi|khule|band|theek|thik)\b/i;
+
+/**
+ * Detects language strictly from the current message only (never from earlier turns).
+ * Short neutral replies ("yes", "ok", "2") keep `previousLanguage`.
+ */
+export function detectUserLanguage(text, previousLanguage = 'en') {
+  if (typeof text !== 'string') return previousLanguage || 'en';
+  const trimmed = text.trim();
+  if (!trimmed) return previousLanguage || 'en';
+  if (SHORT_NEUTRAL_REPLY_RE.test(trimmed)) {
+    return previousLanguage === 'hinglish' ? 'hinglish' : 'en';
   }
-  return 'en';
+  return HINGLISH_MARKER_RE.test(trimmed) ? 'hinglish' : 'en';
 }
 
 export function describeActiveFilters(args) {
@@ -434,9 +443,19 @@ export function detectConfirmedConflictForMessage(text, userProfile, extraAllerg
   return null;
 }
 
-export function formatConfirmedConflictMessage(conflict) {
+export function formatConfirmedConflictMessage(conflict, lang = 'en') {
   if (!conflict) return null;
   const label = conflict.value.replace(/_/g, ' ');
+  if (lang === 'hinglish') {
+    if (conflict.kind === 'allergen') {
+      return conflict.source === 'profile'
+        ? `Main ye offer nahi kar sakta kyunki aapke profile mein ${label} allergy hai.`
+        : `Main ye offer nahi kar sakta kyunki aapne is chat mein ${label} se bachne ko kaha hai.`;
+    }
+    return conflict.source === 'profile'
+      ? `Main ye offer nahi kar sakta kyunki aapka profile diet ${label} hai.`
+      : `Main ye offer nahi kar sakta kyunki aapne is chat mein ${label} diet manga hai.`;
+  }
   if (conflict.kind === 'allergen') {
     if (conflict.source === 'profile') {
       return `I can't offer that because your profile lists ${indefiniteArticle(label)} ${label} allergy.`;

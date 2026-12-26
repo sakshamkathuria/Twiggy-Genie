@@ -216,13 +216,19 @@ function buildEmptyReplyFallback({
       })
       .join(', ');
     if (topOptions) {
-      return `I found matching options including ${topOptions}. Which one would you like?`;
+      return userLang === 'hinglish'
+        ? `Mujhe kuch options mile hain: ${topOptions}. Aapko kaunsa chahiye?`
+        : `I found matching options including ${topOptions}. Which one would you like?`;
     }
   }
   if (lastCartAction) {
-    return `Your cart now has ${lastCartAction.items?.length ?? 0} item(s) totalling Rs ${lastCartAction.total ?? 0}. Would you like me to preview the order or make any changes?`;
+    return userLang === 'hinglish'
+      ? `Aapke cart mein ${lastCartAction.items?.length ?? 0} item(s) hain (Rs ${lastCartAction.total ?? 0}). Kya order preview karun ya kuch badalna hai?`
+      : `Your cart now has ${lastCartAction.items?.length ?? 0} item(s) totalling Rs ${lastCartAction.total ?? 0}. Would you like me to preview the order or make any changes?`;
   }
-  return 'Could you tell me what dish, cuisine, or budget you would like?';
+  return userLang === 'hinglish'
+    ? 'Aap kaunsi dish, cuisine ya budget dekhna chahte hain?'
+    : 'Could you tell me what dish, cuisine, or budget you would like?';
 }
 
 function isBareDoneOrEmpty(text) {
@@ -553,7 +559,9 @@ export async function runGenieTurn({
 
     // Time, price, spice, and rating filters apply to the current request and its follow-up edits ONLY.
     // A new question replaces them. Allergies and diet ALWAYS stay.
-    const userLang = detectUserLanguage(trimmedMessage);
+    // Detect language from the current message only (short neutral replies keep lastLanguage).
+    const userLang = detectUserLanguage(trimmedMessage, conversation.lastLanguage);
+    conversation.lastLanguage = userLang;
     const followUp = isFollowUpEdit(trimmedMessage);
     if (!followUp) {
       conversation.priceCap = null;
@@ -668,6 +676,11 @@ export async function runGenieTurn({
     let broadenedCount = 0;
     const broadenNotices = [];
     const sessionNotes = [];
+    sessionNotes.push(
+      userLang === 'hinglish'
+        ? 'Reply ONLY in Hinglish (Latin script). Ignore the language of earlier turns.'
+        : 'Reply ONLY in English. Ignore the language of earlier turns.'
+    );
     if (conversation.priceCap !== null) {
       sessionNotes.push(`Active price cap: Rs ${conversation.priceCap} (hard limit).`);
     }
@@ -1084,7 +1097,10 @@ export async function runGenieTurn({
     }
 
     if (autoPreviewFailedMessage) {
-      const failText = `\n\nI could not create an order preview: ${autoPreviewFailedMessage}`;
+      const failText =
+        userLang === 'hinglish'
+          ? `\n\nOrder preview nahi ban paya: ${autoPreviewFailedMessage}`
+          : `\n\nI could not create an order preview: ${autoPreviewFailedMessage}`;
       replyText = `${replyText}${failText}`;
       safeEmit('text', { text: failText });
     }
@@ -1095,7 +1111,10 @@ export async function runGenieTurn({
       const totalQty = items.reduce((acc, i) => acc + (i.quantity ?? 0), 0);
       const qtySummary = items.map((i) => `${i.quantity}x ${i.name}`).join(', ');
       if (totalQty !== requestedPeople) {
-        const note = `\n\nQuantity check: you asked for ${requestedPeople}, and your cart currently has ${qtySummary} (total quantity: ${totalQty}).`;
+        const note =
+          userLang === 'hinglish'
+            ? `\n\nQuantity check: aapne ${requestedPeople} ke liye kaha tha, aur cart mein ${qtySummary} hai (total quantity: ${totalQty}).`
+            : `\n\nQuantity check: you asked for ${requestedPeople}, and your cart currently has ${qtySummary} (total quantity: ${totalQty}).`;
         replyText = `${replyText}${note}`;
         safeEmit('text', { text: note });
       } else if (!new RegExp(`\\b${totalQty}\\s*x\\b|\\bquantity[:\\s]+${totalQty}\\b`, 'i').test(replyText)) {
@@ -1107,7 +1126,10 @@ export async function runGenieTurn({
 
     // Never ask the user to reply "yes" unless a preview actually exists.
     if (!lastPreviewPayload && /\b(?:reply|say|type)\s+["'*]*yes["'*]*/i.test(replyText)) {
-      const clarification = '\n\n(No order preview is ready yet — let me know if you want me to preview your cart first.)';
+      const clarification =
+        userLang === 'hinglish'
+          ? '\n\n(Abhi order preview ready nahi hai — bataiye agar pehle cart preview karna hai.)'
+          : '\n\n(No order preview is ready yet — let me know if you want me to preview your cart first.)';
       replyText = `${replyText}${clarification}`;
       safeEmit('text', { text: clarification });
     }
@@ -1132,7 +1154,10 @@ export async function runGenieTurn({
 
     if (closedByHoursMatch) {
       const openAt = closedByHoursMatch.next_open_at || 'opening hours';
-      const closedNote = `All ${closedByHoursMatch.restaurants} matching restaurants (${closedByHoursMatch.dishes} dishes) are currently closed by opening hours. They next open at ${openAt}.`;
+      const closedNote =
+        userLang === 'hinglish'
+          ? `Sabhi ${closedByHoursMatch.restaurants} matching restaurants (${closedByHoursMatch.dishes} dishes) abhi band hain. Ye ${openAt} par khulenge.`
+          : `All ${closedByHoursMatch.restaurants} matching restaurants (${closedByHoursMatch.dishes} dishes) are currently closed by opening hours. They next open at ${openAt}.`;
       if (!replyText.trim()) {
         replyText = closedNote;
         safeEmit('text', { text: closedNote });
@@ -1166,7 +1191,7 @@ export async function runGenieTurn({
           ? /allerg|avoid|cannot|can't|won't|exclude/i.test(replyText)
           : /diet|cannot|can't|won't|veg|jain/i.test(replyText));
       if (!namesConflict) {
-        const conflictMsg = formatConfirmedConflictMessage(confirmedConflict);
+        const conflictMsg = formatConfirmedConflictMessage(confirmedConflict, userLang);
         const suffix = `\n\n${conflictMsg}`;
         replyText = `${replyText}${suffix}`;
         safeEmit('text', { text: suffix });
@@ -1180,7 +1205,10 @@ export async function runGenieTurn({
     }
 
     if (addedConstraint && !/profile/i.test(replyText)) {
-      const tip = '\n\nTip: You can save this preference to your profile so it always applies.';
+      const tip =
+        userLang === 'hinglish'
+          ? '\n\nTip: Aap ye preference apne profile mein save kar sakte hain.'
+          : '\n\nTip: You can save this preference to your profile so it always applies.';
       replyText = `${replyText}${tip}`;
       safeEmit('text', { text: tip });
     }
