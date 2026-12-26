@@ -63,6 +63,12 @@ async function loadUserDeliveryContext(db, userId) {
 }
 
 function compareDishes(a, b, sort) {
+  if (sort === 'price_desc') {
+    if (a.price !== b.price) return b.price - a.price;
+    if (a.rating !== b.rating) return b.rating - a.rating;
+    if (a.eta_minutes !== b.eta_minutes) return a.eta_minutes - b.eta_minutes;
+    return a.id.localeCompare(b.id);
+  }
   if (sort === 'price') {
     if (a.price !== b.price) return a.price - b.price;
     if (a.eta_minutes !== b.eta_minutes) return a.eta_minutes - b.eta_minutes;
@@ -82,6 +88,11 @@ function compareDishes(a, b, sort) {
 }
 
 function compareRestaurants(a, b, sort) {
+  if (sort === 'price_desc') {
+    if (a.max_price !== b.max_price) return b.max_price - a.max_price;
+    if (a.rating !== b.rating) return b.rating - a.rating;
+    return a.id.localeCompare(b.id);
+  }
   if (sort === 'eta') {
     if (a.eta_minutes !== b.eta_minutes) return a.eta_minutes - b.eta_minutes;
     if (a.rating !== b.rating) return b.rating - a.rating;
@@ -235,6 +246,9 @@ export async function searchRestaurants(
       if (queryFilter && !dish.name.toLowerCase().includes(queryFilter)) {
         continue;
       }
+      if (filters.min_price !== undefined && dish.price < filters.min_price) {
+        continue;
+      }
       if (filters.max_price !== undefined && dish.price > filters.max_price) {
         continue;
       }
@@ -285,6 +299,7 @@ export async function searchRestaurants(
       price_band: restaurant.price_band,
       eta_minutes: Math.min(...matchingDishes.map((d) => d.eta_minutes)),
       min_price: Math.min(...matchingDishes.map((d) => d.price)),
+      max_price: Math.max(...matchingDishes.map((d) => d.price)),
       matching_dish_count: matchingDishes.length,
       dishes: matchingDishes.slice(0, 5),
     });
@@ -316,7 +331,9 @@ export async function searchRestaurants(
   return searchRestaurantsOutputSchema.parse({
     total_restaurants: matchedRestaurants.length,
     total_dishes: totalDishes,
-    restaurants: matchedRestaurants.slice(0, filters.limit).map(({ min_price: _minPrice, ...r }) => r),
+    restaurants: matchedRestaurants
+      .slice(0, filters.limit)
+      .map(({ min_price: _minPrice, max_price: _maxPrice, ...r }) => r),
     ...(namedRestaurantStatus ? { named_restaurant_status: namedRestaurantStatus } : {}),
     ...(closedMatches ? { closed_matches: closedMatches } : {}),
   });

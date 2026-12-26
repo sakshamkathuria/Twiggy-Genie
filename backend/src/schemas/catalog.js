@@ -36,6 +36,7 @@ export const searchRestaurantsInputSchema = z
     ),
     cuisine: z.preprocess((v) => (v === '' ? undefined : v), z.string().trim().min(1).optional()),
     veg: vegFilterSchema,
+    min_price: optionalNumber(z.number().finite().min(0)),
     max_price: optionalNumber(z.number().finite().min(0)),
     min_rating: optionalNumber(z.number().finite().min(0).max(5)),
     max_eta: optionalNumber(z.number().finite().min(0)),
@@ -44,7 +45,7 @@ export const searchRestaurantsInputSchema = z
     exclude_allergens: excludeAllergensSchema,
     sort: z.preprocess(
       (v) => (v === undefined || v === '' ? 'rating' : String(v).trim().toLowerCase()),
-      z.enum(['rating', 'eta', 'price'])
+      z.enum(['rating', 'eta', 'price', 'price_desc'])
     ),
     limit: z.preprocess(
       (v) => (v === undefined || v === '' ? 5 : Number(v)),
@@ -61,6 +62,17 @@ export const searchRestaurantsInputSchema = z
         code: z.ZodIssueCode.custom,
         message: 'min_spice cannot exceed max_spice',
         path: ['min_spice'],
+      });
+    }
+    if (
+      val.min_price !== undefined &&
+      val.max_price !== undefined &&
+      val.min_price > val.max_price
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'min_price cannot exceed max_price',
+        path: ['min_price'],
       });
     }
   });
